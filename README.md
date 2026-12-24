@@ -59,7 +59,7 @@ cp .env.example .env
 - `ANALYSIS_HOUR` / `ANALYSIS_MINUTE`：每日分析时间，默认 08:00。
 - `MIN_RELEVANCE_SCORE`：入推送队列最低分数，默认 5。
 - `LLM_BATCH_SIZE`：每批交给模型的论文数，默认 4。
-- `ARXIV_MAX_RESULTS_PER_QUERY`：单个查询时间段的分页上限；超出时会拆分时间段继续检索，默认 2500。
+- `ARXIV_MAX_RESULTS_PER_QUERY`：单个查询时间段的分页上限；超出时会拆分时间段继续检索，默认 2000。
 - `APP_PORT`：主机本地监听端口，默认 8000。
 
 ### 2. 启动服务
