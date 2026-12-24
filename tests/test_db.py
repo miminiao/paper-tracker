@@ -53,6 +53,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["score"], 9)
         self.assertEqual(items[0]["priority"], "P0")
+        self.assertEqual(db.get_qualified_analyses(["2401.00001"], 5, analysis_source="daily"), [])
         future = "2999-01-01T00:00:00+00:00"
         self.assertEqual(db.get_qualified_analyses(["2401.00001"], 5, future), [])
 
