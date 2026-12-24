@@ -201,14 +201,28 @@ def _check_application_response(result: Any, fmt: str) -> None:
 
 
 def _response_result(response: Any, fmt: str) -> None:
+    status_code = getattr(response, "status_code", 200)
     try:
         result = response.json()
     except (ValueError, AttributeError):
         if fmt in {"feishu", "wecom", "welink"}:
-            raise RuntimeError(f"{fmt} webhook returned a non-JSON response; application success cannot be verified")
+            body = str(getattr(response, "text", ""))[:1000]
+            raise RuntimeError(
+                f"{fmt} webhook returned a non-JSON response (HTTP {status_code}); "
+                "application success cannot be verified: " + body
+            )
+        if status_code >= 400:
+            body = str(getattr(response, "text", ""))[:1000]
+            raise RuntimeError(f"Webhook returned HTTP {status_code}: {body}")
         # Generic webhooks do not share a response schema; HTTP 2xx is the fallback.
         return
+
     _check_application_response(result, fmt)
+    if status_code >= 400:
+        raise RuntimeError(
+            f"Webhook returned HTTP {status_code}: "
+            + json.dumps(result, ensure_ascii=False)
+        )
 
 
 def send_webhook(delivery: dict[str, Any]) -> None:
@@ -265,7 +279,6 @@ def send_webhook(delivery: dict[str, Any]) -> None:
         headers={"Idempotency-Key": str(delivery["period_key"])},
         timeout=30,
     )
-    response.raise_for_status()
     _response_result(response, fmt)
 
 
