@@ -432,7 +432,9 @@ def list_papers(page: int = 1, page_size: int = 25, query: str = "", priority: s
         clauses.append("(p.title LIKE ? OR p.abstract LIKE ? OR p.arxiv_id LIKE ?)")
         term = "%" + query + "%"
         params.extend([term, term, term])
-    if priority:
+    if priority == "待分析":
+        clauses.append("a.arxiv_id IS NULL")
+    elif priority:
         clauses.append("a.priority=?")
         params.append(priority)
     if start_date:
