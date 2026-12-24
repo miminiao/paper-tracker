@@ -320,7 +320,7 @@ def mark_delivery_failed(delivery_id: int, attempts: int, error: str) -> None:
 def retry_delivery(delivery_id: int) -> bool:
     with connect() as conn:
         cursor = conn.execute(
-            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error='' WHERE id=? AND status!='sent'",
+            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error='' WHERE id=? AND status='pending'",
             (now_iso(), delivery_id),
         )
         return cursor.rowcount > 0
