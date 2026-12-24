@@ -185,6 +185,11 @@ def deliver_one() -> bool:
         db.mark_delivery_sent(int(delivery["id"]))
         return True
     except Exception as exc:
-        db.mark_delivery_failed(int(delivery["id"]), int(delivery["attempts"]), str(exc))
-        print(f"Delivery {delivery['id']} failed; retry scheduled: {exc}", flush=True)
+        error = str(exc)
+        for secret_name in ("WEBHOOK_URL", "OPENAI_API_KEY"):
+            secret_value = os.getenv(secret_name, "").strip()
+            if secret_value:
+                error = error.replace(secret_value, "[REDACTED]")
+        db.mark_delivery_failed(int(delivery["id"]), int(delivery["attempts"]), error)
+        print(f"Delivery {delivery['id']} failed; retry scheduled: {error}", flush=True)
         return False
