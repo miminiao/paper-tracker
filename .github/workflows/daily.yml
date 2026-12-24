@@ -49,8 +49,9 @@ jobs:
       - name: Run daily digest
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_BASE_URL: ${{ secrets.OPENAI_API_BASE_URL }}
+          OPENAI_API_MODEL: ${{ secrets.OPENAI_API_MODEL }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           WEBHOOK_FORMAT: ${{ vars.WEBHOOK_FORMAT }}
           ARXIV_LOOKBACK_DAYS: ${{ vars.ARXIV_LOOKBACK_DAYS }}
           ARXIV_MAX_RESULTS_PER_QUERY: ${{ vars.ARXIV_MAX_RESULTS_PER_QUERY }}
