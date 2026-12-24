@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from paper_tracker import db, service
 
@@ -67,7 +67,7 @@ class ServiceTests(unittest.TestCase):
         }
 
     def mock_response(self, body):
-        response = unittest.mock.Mock()
+        response = Mock()
         response.json.return_value = body
         response.raise_for_status.return_value = None
         return response
@@ -78,8 +78,10 @@ class ServiceTests(unittest.TestCase):
             "kind": "backfill",
             "payload": {"start_date": "2024-01-01", "end_date": "2024-01-03"},
         }
-        with patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]), \\
-             patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed):
+        with (
+            patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
+            patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
+        ):
             message = service.run_analysis_job(job)
         self.assertIn("不会创建或触发推送", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
