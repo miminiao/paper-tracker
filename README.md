@@ -119,7 +119,7 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 
 `WEBHOOK_FORMAT` 支持四种值：
 
-- `generic`：发送通用 JSON，保留标题、简要正文和论文列表；若响应 JSON 提供 `errcode`、`code`、`success` 或 `status`，会检查业务层失败标记。通用 Webhook 没有统一的业务响应规范，未提供这些字段时只能以 HTTP 2xx 作为成功依据。
+- `generic`：发送通用 JSON，适用于自建接收服务；若响应 JSON 提供 `errcode`、`code`、`success` 或 `status`，会检查业务层失败标记。通用 Webhook 没有统一的业务响应规范，未提供这些字段时只能以 HTTP 2xx 作为成功依据。注意：企业微信机器人地址必须选择 `wecom`，`generic` 不会自动改成企业微信消息体。
 - `feishu`：飞书自定义机器人文本消息，要求响应 JSON 的 `code=0`。
 - `wecom`：企业微信群机器人 Markdown 消息，要求响应 JSON 的 `errcode=0`。正文按 UTF-8 字节数限制在 3800 字节以内，为平台 4096 字节上限留出余量。
 - `welink`：WeLink 群机器人文本消息（`messageType=text`，文本位于 `content.text`），要求响应 JSON 的 `code=0`。WeLink 自定义机器人 URL 示例为 `https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=...&channel=...`。
