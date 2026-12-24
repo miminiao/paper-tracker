@@ -233,7 +233,7 @@ def _paper_from_row(row: sqlite3.Row) -> dict[str, Any]:
     item["score"] = item.pop("score", None)
     return item
 
-def get_qualified_analyses(arxiv_ids: list[str], min_score: int = 5) -> list[dict[str, Any]]:
+def get_qualified_analyses(arxiv_ids: list[str], min_score: int = 5, analyzed_since: str | None = None) -> list[dict[str, Any]]:
     if not arxiv_ids:
         return []
     placeholders = ",".join("?" for _ in arxiv_ids)
@@ -244,8 +244,9 @@ def get_qualified_analyses(arxiv_ids: list[str], min_score: int = 5) -> list[dic
                        a.follow_up,a.reason,a.model,a.analysis_source,a.analyzed_at
                 FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id
                 WHERE p.arxiv_id IN ({placeholders}) AND a.score>=?
+                  AND (? IS NULL OR a.analyzed_at>=?)
                 ORDER BY a.score DESC,p.published_at DESC""",
-            [*arxiv_ids, min_score],
+            [*arxiv_ids, min_score, analyzed_since, analyzed_since],
         ).fetchall()
     return [_paper_from_row(row) for row in rows]
 
