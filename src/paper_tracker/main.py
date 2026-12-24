@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from . import db, service
 
@@ -206,7 +206,7 @@ async def api_paper_detail(arxiv_id: str):
 async def api_create_backfill(payload: BackfillRequest):
     if payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
-    if payload.end_date > date.today():
+    if payload.end_date > datetime.now(_timezone()).date():
         raise HTTPException(status_code=400, detail="end_date cannot be in the future")
     if (payload.end_date - payload.start_date).days > 366:
         raise HTTPException(status_code=400, detail="A single backfill is limited to 366 days")
