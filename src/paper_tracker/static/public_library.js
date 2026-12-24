@@ -28,7 +28,7 @@ async function loadOverview() {
 async function loadPapers() {
   const params = new URLSearchParams({
     page:String(currentPage),page_size:"25",q:$("searchInput").value,
-    priority:$("priorityFilter").value==="待分析" ? "" : $("priorityFilter").value,
+    priority:$("priorityFilter").value,
     start_date:$("fromFilter").value,end_date:$("toFilter").value
   });
   const data = await api("/api/public/papers?"+params.toString());
