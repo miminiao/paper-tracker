@@ -1,3 +1,4 @@
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -9,7 +10,7 @@ API = "https://export.arxiv.org/api/query"
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
 OPEN_SEARCH = "{http://a9.com/-/spec/opensearch/1.1/}totalResults"
 PAGE_SIZE = 100
-MAX_RESULTS_PER_QUERY = 2500
+MAX_RESULTS_PER_QUERY = max(100, int(os.getenv("ARXIV_MAX_RESULTS_PER_QUERY", "2000").strip() or "2000"))
 
 QUERIES = [
     ("CAD design", '(ti:"computer-aided design" OR abs:"computer-aided design" OR ti:"parametric CAD" OR abs:"parametric CAD" OR ti:"CAD generation" OR abs:"CAD generation" OR ti:"text-to-CAD" OR abs:"text-to-CAD" OR ti:"image-to-CAD" OR abs:"image-to-CAD")'),
