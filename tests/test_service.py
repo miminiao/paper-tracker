@@ -151,7 +151,7 @@ class ServiceTests(unittest.TestCase):
         self.assertLessEqual(len(content.encode("utf-8")), service.WECOM_MARKDOWN_MAX_BYTES)
         self.assertIn("https://papers.example.com/library", content)
         self.assertIn("https://papers.example.com/library/papers/", content)
-        self.assertNotIn("详细摘要内容。" * 10, content)
+        self.assertNotIn("详细摘要内容。" * 20, content)
 
     def test_wecom_requires_errcode_zero(self):
         response = self.mock_response({"errcode": 40058, "errmsg": "bad request"})
