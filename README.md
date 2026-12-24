@@ -18,7 +18,7 @@
 |---|---|---|
 | OPENAI_API_KEY | 是 | DeepSeek API Key |
 | OPENAI_API_BASE_URL | 是 | DeepSeek OpenAI 兼容 API 地址 |
-| OPENAI_API_MODEL | 是 | DeepSeek 模型名称，例如 deepseek-chat 或 deepseek-reasoner |
+| OPENAI_API_MODEL | 是 | DeepSeek 模型名称，例如 deepseek-flash 或 deepseek-v4-pro |
 | WEBHOOK_URL | 是 | 接收日报的 Webhook 地址 |
 
 不要把密钥写进代码、README、普通变量或提交记录。
@@ -64,7 +64,7 @@ Python 3.11：
 pip install -r requirements.txt
 export OPENAI_API_KEY="..."
 export OPENAI_API_BASE_URL="https://api.deepseek.com"
-export OPENAI_API_MODEL="deepseek-chat"
+export OPENAI_API_MODEL="deepseek-flash"
 export WEBHOOK_URL="..."
 python src/daily_digest.py --dry-run
 ```
