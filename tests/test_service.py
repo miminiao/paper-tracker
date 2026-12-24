@@ -94,8 +94,10 @@ class ServiceTests(unittest.TestCase):
             "kind": "daily_analysis",
             "payload": {},
         }
-        with patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]), \\
-             patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed):
+        with (
+            patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
+            patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
+        ):
             message = service.run_analysis_job(job)
         self.assertIn("达到推送阈值 1 篇", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 1)
