@@ -250,8 +250,6 @@ def send_webhook(delivery: dict[str, Any]) -> None:
             "content": {"text": message},
             "timeStamp": int(time.time() * 1000),
             "uuid": uuid.uuid4().hex,
-            "isAt": False,
-            "isAtAll": False,
         }
     else:
         message = _digest_text(payload, markdown=False)
