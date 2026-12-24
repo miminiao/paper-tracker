@@ -1,9 +1,10 @@
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 DB_PATH = Path(os.getenv("DATABASE_PATH", "/data/paper_tracker.db"))
 
@@ -16,14 +17,21 @@ DEFAULT_SETTINGS = {
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-def connect() -> sqlite3.Connection:
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=30, isolation_level=None)
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=30000")
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def init_db() -> None:
     schema = """
@@ -97,6 +105,7 @@ def init_db() -> None:
     );
     """
     with connect() as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(schema)
         stamp = now_iso()
         for key, value in DEFAULT_SETTINGS.items():
