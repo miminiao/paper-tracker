@@ -73,8 +73,13 @@ def process_one_job() -> None:
         message = service.run_analysis_job(job)
         db.finish_job(int(job["id"]), message)
     except Exception as exc:
-        db.fail_job(int(job["id"]), int(job["attempts"]), str(exc))
-        print(f"Job {job['id']} failed; retry scheduled: {exc}", flush=True)
+        error = str(exc)
+        for secret_name in ("OPENAI_API_KEY", "WEBHOOK_URL"):
+            secret_value = os.getenv(secret_name, "").strip()
+            if secret_value:
+                error = error.replace(secret_value, "[REDACTED]")
+        db.fail_job(int(job["id"]), int(job["attempts"]), error)
+        print(f"Job {job['id']} failed; retry scheduled: {error}", flush=True)
 
 def process_outbox() -> None:
     if not db.get_settings()["daily_push_enabled"]:
