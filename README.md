@@ -85,6 +85,6 @@ dry-run 只检索和分析，不推送，也不更新去重缓存。正式运行
 - 当前仅跟踪 arXiv；尚未覆盖 SIGGRAPH、CVPR、NeurIPS、专业期刊和专利。
 - 关键词召回可能漏掉摘要中没有 CAD/几何关键词但实际相关的论文。
 - LLM 研判受摘要信息量限制，不替代阅读全文、代码复现和工程验证。
-- LLM 通过 OpenAI SDK 的兼容接口调用 DeepSeek；Base URL 和模型名由 Secrets 注入。
+- LLM 通过 OpenAI SDK 的兼容接口调用 DeepSeek；Base URL 和模型名由 Secrets 注入。 请求显式设置 `extra_body={"thinking":{"type":"disabled"}}`，关闭 DeepSeek 思考模式。
 - GitHub cron 使用 UTC：固定 16:17 UTC 在洛杉矶夏令时期间会比冬令时晚一小时；GitHub 也可能延迟执行。
 - 去重状态保存在 Actions Cache；缓存失效时，lookback 窗口内旧论文可能重新分析或再次推送。
