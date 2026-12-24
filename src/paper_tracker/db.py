@@ -395,7 +395,7 @@ def retry_job(job_id: int) -> bool:
 
 def recover_interrupted_work() -> None:
     with connect() as conn:
-        conn.execute("UPDATE jobs SET status='pending',message='服务重启后恢复任务' WHERE status='running'")
+        conn.execute("UPDATE jobs SET status='pending',attempts=CASE WHEN attempts>0 THEN attempts-1 ELSE 0 END,next_attempt_at=?,message='服务重启后恢复任务' WHERE status='running'", (now_iso(),))
         # Outbox retries are at-least-once. The Idempotency-Key header reduces duplicate delivery
         # when the receiving webhook supports idempotency.
         conn.execute("UPDATE deliveries SET status='pending',last_error='服务重启后恢复发送' WHERE status='sending'")
