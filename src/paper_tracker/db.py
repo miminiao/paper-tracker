@@ -432,7 +432,9 @@ def list_papers(page: int = 1, page_size: int = 25, query: str = "", priority: s
         clauses.append("(p.title LIKE ? OR p.abstract LIKE ? OR p.arxiv_id LIKE ?)")
         term = "%" + query + "%"
         params.extend([term, term, term])
-    if priority:
+    if priority == "待分析":
+        clauses.append("a.arxiv_id IS NULL")
+    elif priority:
         clauses.append("a.priority=?")
         params.append(priority)
     if start_date:
@@ -509,3 +511,46 @@ def list_deliveries(limit: int = 50) -> list[dict[str, Any]]:
         item["payload"] = json.loads(item.pop("payload_json"))
         result.append(item)
     return result
+
+def public_overview() -> dict[str, Any]:
+    """Return paper-library statistics only; never expose scheduler or delivery state."""
+    with connect() as conn:
+        counts = conn.execute(
+            """SELECT
+                COUNT(*) AS papers,
+                SUM(CASE WHEN a.arxiv_id IS NOT NULL THEN 1 ELSE 0 END) AS analyzed,
+                SUM(CASE WHEN a.score>=7 THEN 1 ELSE 0 END) AS high_priority,
+                AVG(a.score) AS average_score
+               FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id"""
+        ).fetchone()
+        priority_rows = conn.execute(
+            """SELECT CASE WHEN a.arxiv_id IS NULL THEN '待分析' ELSE a.priority END AS priority,
+                      COUNT(*) AS total
+               FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id
+               GROUP BY CASE WHEN a.arxiv_id IS NULL THEN '待分析' ELSE a.priority END"""
+        ).fetchall()
+        month_rows = conn.execute(
+            """SELECT substr(published_at,1,7) AS month,COUNT(*) AS total
+               FROM papers
+               GROUP BY substr(published_at,1,7)
+               ORDER BY month DESC LIMIT 12"""
+        ).fetchall()
+
+    priority_order = ("P0", "P1", "P2", "不推送", "待分析")
+    raw_priorities = {row["priority"]: int(row["total"]) for row in priority_rows}
+    priority_counts = {key: raw_priorities.get(key, 0) for key in priority_order}
+    monthly_counts = [
+        {"month": row["month"], "total": int(row["total"])}
+        for row in reversed(month_rows)
+    ]
+    average_score = counts["average_score"]
+    return {
+        "counts": {
+            "papers": int(counts["papers"] or 0),
+            "analyzed": int(counts["analyzed"] or 0),
+            "high_priority": int(counts["high_priority"] or 0),
+            "average_score": round(float(average_score), 1) if average_score is not None else None,
+        },
+        "priority_counts": priority_counts,
+        "monthly_counts": monthly_counts,
+    }

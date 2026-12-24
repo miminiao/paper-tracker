@@ -1,0 +1,47 @@
+import unittest
+
+from paper_tracker import main
+
+
+class PublicLibraryAccessTests(unittest.TestCase):
+    def route(self, path):
+        for route in main.app.routes:
+            if getattr(route, "path", None) == path:
+                return route
+        self.fail("Route not found: " + path)
+
+    def dependency_calls(self, path):
+        route = self.route(path)
+        return {dependency.call for dependency in route.dependant.dependencies}
+
+    def test_public_pages_and_apis_do_not_require_basic_auth(self):
+        for path in ("/library", "/library/papers/{arxiv_id}", "/api/public/overview", "/api/public/papers"):
+            with self.subTest(path=path):
+                self.assertNotIn(main.require_auth, self.dependency_calls(path))
+
+    def test_admin_pages_and_apis_require_basic_auth(self):
+        for path in ("/", "/papers/{arxiv_id}", "/api/settings", "/api/jobs", "/api/deliveries"):
+            with self.subTest(path=path):
+                self.assertIn(main.require_auth, self.dependency_calls(path))
+
+    def test_public_projection_excludes_operational_fields(self):
+        paper = {
+            "arxiv_id": "2401.00001",
+            "title": "CAD Agent",
+            "reason": "CAD impact",
+            "analysis_source": "daily",
+            "model": "private-model-name",
+            "deliveries": [{"id": 7}],
+            "job_id": 9,
+        }
+        public = main._public_paper(paper)
+        self.assertEqual(public["title"], "CAD Agent")
+        self.assertEqual(public["reason"], "CAD impact")
+        self.assertNotIn("analysis_source", public)
+        self.assertNotIn("model", public)
+        self.assertNotIn("deliveries", public)
+        self.assertNotIn("job_id", public)
+
+
+if __name__ == "__main__":
+    unittest.main()

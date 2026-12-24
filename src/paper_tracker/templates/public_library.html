@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CAD + AI 论文库 · Paper Tracker</title>
+  <link rel="stylesheet" href="/static/public.css">
+</head>
+<body>
+  <header class="public-header">
+    <div class="public-header-inner">
+      <div><div class="eyebrow">CAD + AI RESEARCH WATCH</div><h1>研究论文库</h1><p>持续追踪 CAD、计算几何与 AI 技术进展</p></div>
+      <a class="admin-link" href="/">管理员入口</a>
+    </div>
+  </header>
+  <main class="public-container">
+    <section class="public-stats">
+      <article class="public-stat"><span>论文收录</span><strong id="statPapers">—</strong><small>已入库论文</small></article>
+      <article class="public-stat"><span>已完成分析</span><strong id="statAnalyzed">—</strong><small>AI 分析完成</small></article>
+      <article class="public-stat"><span>高优先级研究</span><strong id="statHigh">—</strong><small>P0 / P1</small></article>
+      <article class="public-stat"><span>平均评分</span><strong id="statAverage">—</strong><small>满分 10 分</small></article>
+    </section>
+
+    <section class="insight-grid">
+      <article class="public-panel">
+        <div class="panel-heading"><div><div class="eyebrow">PRIORITY DISTRIBUTION</div><h2>研究优先级分布</h2></div></div>
+        <div id="priorityChart" class="priority-chart"><div class="empty">统计加载中…</div></div>
+      </article>
+      <article class="public-panel">
+        <div class="panel-heading"><div><div class="eyebrow">PAPER TREND</div><h2>月度收录趋势</h2></div></div>
+        <div id="monthlyChart" class="monthly-chart"><div class="empty">统计加载中…</div></div>
+      </article>
+    </section>
+
+    <section class="public-panel">
+      <div class="panel-heading"><div><div class="eyebrow">PAPER LIBRARY</div><h2>论文检索</h2></div><span id="paperCount" class="muted"></span></div>
+      <div class="public-filters">
+        <input id="searchInput" type="search" placeholder="搜索标题、摘要或 arXiv ID">
+        <select id="priorityFilter"><option value="">全部优先级</option><option>P0</option><option>P1</option><option>P2</option><option>不推送</option><option>待分析</option></select>
+        <input id="fromFilter" type="date" aria-label="开始日期">
+        <input id="toFilter" type="date" aria-label="结束日期">
+        <button id="filterButton" class="public-button">筛选</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>状态</th></tr></thead>
+          <tbody id="paperRows"><tr><td colspan="5" class="empty">正在加载论文…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="pager"><button id="prevPage" class="public-button secondary">上一页</button><span id="pageLabel">—</span><button id="nextPage" class="public-button secondary">下一页</button></div>
+    </section>
+    <footer>Paper Tracker · CAD + AI 研究情报</footer>
+  </main>
+  <script src="/static/public_library.js" defer></script>
+</body>
+</html>

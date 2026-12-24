@@ -75,6 +75,23 @@ class DatabaseTests(unittest.TestCase):
         latest = db.list_deliveries(1)[0]
         self.assertEqual(latest["status"], "sent")
 
+    def test_public_overview_contains_only_paper_statistics(self):
+        db.save_analysis("2401.00001", self.sample_analysis(), "test-model", "backfill")
+        overview = db.public_overview()
+        self.assertEqual(overview["counts"]["papers"], 1)
+        self.assertEqual(overview["counts"]["analyzed"], 1)
+        self.assertEqual(overview["counts"]["high_priority"], 1)
+        self.assertEqual(overview["priority_counts"]["P0"], 1)
+        self.assertNotIn("recent_deliveries", overview)
+        self.assertNotIn("settings", overview)
+
+    def test_pending_analysis_filter(self):
+        result = db.list_papers(priority="待分析")
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["arxiv_id"], "2401.00001")
+        db.save_analysis("2401.00001", self.sample_analysis(), "test-model", "backfill")
+        self.assertEqual(db.list_papers(priority="待分析")["total"], 0)
+
     def test_jobs_deduplicate_by_key(self):
         one = db.create_job("daily_analysis", {}, "daily:2024-01-01")
         two = db.create_job("daily_analysis", {}, "daily:2024-01-01")

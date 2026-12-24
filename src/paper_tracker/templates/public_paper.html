@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>论文详情 · CAD + AI 论文库</title>
+  <link rel="stylesheet" href="/static/public.css">
+</head>
+<body>
+  <header class="public-header compact">
+    <div class="public-header-inner">
+      <div><div class="eyebrow">CAD + AI RESEARCH WATCH</div><h1>论文详情</h1><p>论文元信息与 AI 研究分析</p></div>
+      <a class="admin-link" href="/library">返回论文库</a>
+    </div>
+  </header>
+  <main class="public-container detail-container">
+    <div id="detailLoading" class="public-panel empty">正在加载论文详情…</div>
+    <article id="paperDetail" hidden>
+      <section class="public-panel">
+        <div class="detail-meta-top"><span id="priorityBadge" class="priority-badge"></span><span id="scoreBadge" class="score-badge"></span><span id="publishedDate" class="muted"></span></div>
+        <h2 id="paperTitle" class="detail-title"></h2>
+        <p id="paperAuthors" class="muted"></p>
+        <div id="paperCategories" class="tag-row"></div>
+        <div class="detail-links"><a id="arxivLink" class="public-button" target="_blank" rel="noopener">打开 arXiv</a><a id="pdfLink" class="public-button secondary" target="_blank" rel="noopener">下载 PDF</a></div>
+      </section>
+      <section class="public-panel"><div class="eyebrow">ABSTRACT</div><h3>论文摘要</h3><p id="paperAbstract" class="abstract"></p></section>
+      <section class="public-panel">
+        <div class="eyebrow">AI ANALYSIS</div><h3>研究分析</h3>
+        <div class="analysis-grid">
+          <div><label>核心内容</label><p id="summary"></p></div>
+          <div><label>技术贡献</label><p id="contribution"></p></div>
+          <div><label>对 CAD 产品的启示</label><p id="implication"></p></div>
+          <div><label>工程成熟度判断</label><p id="readiness"></p></div>
+          <div><label>推送原因</label><p id="reason"></p></div>
+          <div><label>建议跟进</label><p id="followup"></p></div>
+        </div>
+      </section>
+    </article>
+    <footer>Paper Tracker · CAD + AI 研究情报</footer>
+  </main>
+  <script>window.PAPER_ID = {{ arxiv_id | tojson }};</script>
+  <script src="/static/public_paper.js" defer></script>
+</body>
+</html>

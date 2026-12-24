@@ -1,9 +1,11 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from paper_tracker import db, service
+
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
@@ -43,14 +45,43 @@ class ServiceTests(unittest.TestCase):
             "reason": "研究直接针对 CAD。",
         } for p in batch], "test-deepseek-model")
 
+    def delivery(self, papers=None):
+        papers = papers or [{
+            "arxiv_id": "2401.00002",
+            "title": "Generative CAD Agent",
+            "published": "2024-01-02T12:00:00Z",
+            "score": 9,
+            "priority": "P0",
+            "summary": "智能体生成 CAD 模型。",
+            "reason": "研究直接针对 CAD。",
+            "url": "https://arxiv.org/abs/2401.00002",
+            "pdf_url": "https://arxiv.org/pdf/2401.00002",
+        }]
+        return {
+            "period_key": "daily:2024-01-02",
+            "payload": {
+                "title": "CAD + AI 每日研究情报 | 2024-01-02",
+                "count": len(papers),
+                "papers": papers,
+            },
+        }
+
+    def mock_response(self, body):
+        response = Mock()
+        response.json.return_value = body
+        response.status_code = 200
+        return response
+
     def test_backfill_never_creates_delivery(self):
         job = {
-            "id": db.create_job("backfill", {"start_date":"2024-01-01","end_date":"2024-01-03"}),
+            "id": db.create_job("backfill", {"start_date": "2024-01-01", "end_date": "2024-01-03"}),
             "kind": "backfill",
-            "payload": {"start_date":"2024-01-01","end_date":"2024-01-03"},
+            "payload": {"start_date": "2024-01-01", "end_date": "2024-01-03"},
         }
-        with patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]), \
-             patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed):
+        with (
+            patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
+            patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
+        ):
             message = service.run_analysis_job(job)
         self.assertIn("不会创建或触发推送", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
@@ -63,12 +94,109 @@ class ServiceTests(unittest.TestCase):
             "kind": "daily_analysis",
             "payload": {},
         }
-        with patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]), \
-             patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed):
+        with (
+            patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
+            patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
+        ):
             message = service.run_analysis_job(job)
         self.assertIn("达到推送阈值 1 篇", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 1)
         self.assertTrue(db.get_setting("analysis_cursor"))
+
+    def test_generic_detects_wecom_business_error_even_on_http_200(self):
+        response = self.mock_response({
+            "errcode": 40058,
+            "errmsg": "markdown.content exceed max length 4096",
+        })
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/hook",
+            "WEBHOOK_FORMAT": "generic",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "40058"):
+                service.send_webhook(self.delivery())
+
+    def test_generic_preserves_error_body_for_non_2xx_response(self):
+        response = self.mock_response({"errcode": 40058, "errmsg": "payload too long"})
+        response.status_code = 400
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/hook",
+            "WEBHOOK_FORMAT": "generic",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "40058"):
+                service.send_webhook(self.delivery())
+
+    def test_wecom_message_is_short_and_links_to_public_details(self):
+        long_papers = []
+        for index in range(40):
+            long_papers.append({
+                "arxiv_id": f"2401.{index:05d}",
+                "title": "高质量 CAD + AI 研究论文 " + str(index),
+                "published": "2024-01-02",
+                "score": 9,
+                "priority": "P0",
+                "summary": "详细摘要内容。" * 100,
+                "reason": "论文分析认为该研究具有较高价值。" * 50,
+            })
+        response = self.mock_response({"errcode": 0, "errmsg": "ok"})
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/wecom",
+            "WEBHOOK_FORMAT": "wecom",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response) as post:
+            service.send_webhook(self.delivery(long_papers))
+        body = post.call_args.kwargs["json"]
+        content = body["markdown"]["content"]
+        self.assertLessEqual(len(content.encode("utf-8")), service.WECOM_MARKDOWN_MAX_BYTES)
+        self.assertIn("https://papers.example.com/library", content)
+        self.assertIn("https://papers.example.com/library/papers/", content)
+        self.assertNotIn("详细摘要内容。" * 20, content)
+
+    def test_wecom_requires_errcode_zero(self):
+        response = self.mock_response({"errcode": 40058, "errmsg": "bad request"})
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/wecom",
+            "WEBHOOK_FORMAT": "wecom",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "40058"):
+                service.send_webhook(self.delivery())
+
+    def test_feishu_uses_text_payload_and_checks_code(self):
+        response = self.mock_response({"code": 0, "msg": "success"})
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/feishu",
+            "WEBHOOK_FORMAT": "feishu",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response) as post:
+            service.send_webhook(self.delivery())
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["msg_type"], "text")
+        self.assertIn("/library/papers/2401.00002", body["content"]["text"])
+
+    def test_welink_uses_text_payload_and_checks_code(self):
+        response = self.mock_response({"code": "0", "message": "success"})
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/welink",
+            "WEBHOOK_FORMAT": "welink",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response) as post:
+            service.send_webhook(self.delivery())
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["messageType"], "text")
+        self.assertIn("/library/papers/2401.00002", body["content"]["text"])
+        self.assertEqual(len(body["uuid"]), 32)
+
+    def test_supported_formats_reject_unknown_format(self):
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/hook",
+            "WEBHOOK_FORMAT": "slack",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }):
+            with self.assertRaisesRegex(ValueError, "generic, feishu, wecom, or welink"):
+                service.send_webhook(self.delivery())
+
 
 if __name__ == "__main__":
     unittest.main()
