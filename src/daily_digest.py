@@ -140,6 +140,7 @@ def analyze(papers):
         response = client.chat.completions.create(
             model=model, temperature=0.2, max_tokens=8192,
             response_format={"type": "json_object"},
+            extra_body={"thinking": {"type": "disabled"}},
             messages=[
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": "分析以下输入论文并完整返回 JSON：\n" + json.dumps(compact, ensure_ascii=False)}
