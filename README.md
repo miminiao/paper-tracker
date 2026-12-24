@@ -1,90 +1,154 @@
-# paper-tracker
+# Paper Tracker · CAD + AI Research Intelligence
 
-面向工业级三维 CAD 团队的 CAD + AI 研究情报服务。每日从 arXiv 检索 CAD 原生研究，以及可明确迁移到 CAD 的 AI、几何和 3D 研究，使用 LLM 进行相关性评分与中文技术分析，再通过 Webhook 推送。
+Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生产运行方式为 **Docker Compose + FastAPI + SQLite**，不依赖 GitHub Actions 定时运行，也不需要独立数据库服务器。
 
-## 每日工作流
+## 功能
 
-1. GitHub Actions 定时启动（UTC 16:17，对应洛杉矶冬令时约 08:17、夏令时约 09:17；GitHub 可能延迟启动）。
-2. 分组检索 arXiv：CAD 设计、B-rep/几何表示、CAD Agent/代码生成、可迁移的 3D 生成与重建。
-3. 合并重复论文，并用 GitHub Actions Cache 记录已处理的 arXiv ID。
-4. LLM 从 CAD 相关性、算法创新性、产品/研发影响三个维度打分，归类 P0/P1/P2。
-5. 生成中文日报并推送 Webhook；即使没有符合阈值的新论文，也发送简短日报，帮助确认任务正常执行。
+- 每日从 arXiv 检索 CAD 原生研究，以及可迁移到 CAD 的 3D / AI / 几何研究。
+- 使用 DeepSeek 的 OpenAI 兼容接口分析论文，按 CAD 相关性、算法创新和产品影响打分，划分 P0/P1/P2。
+- SQLite 保存论文元数据、摘要、分析结论、任务记录和待发送 outbox。
+- Web 页面浏览历史论文，查看摘要、作者、提交日期、PDF 下载链接、技术贡献、CAD 产品启示、工程成熟度和推送原因。
+- 支持按历史日期区间手动补跑，自动跳过已有分析；历史回填只入库，不创建推送。
+- 每日分析和每日推送有独立开关。
+- Webhook 失败时 outbox 持久化保留，并按指数退避持续重试；恢复后自动补发。
+- 后台任务和 outbox 状态持久化，容器重启后恢复未完成任务。
 
-## 配置 GitHub Secrets
+## 架构
 
-进入仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加：
-
-| Secret | 必需 | 用途 |
-|---|---|---|
-| OPENAI_API_KEY | 是 | DeepSeek API Key |
-| OPENAI_API_BASE_URL | 是 | DeepSeek OpenAI 兼容 API 地址 |
-| OPENAI_API_MODEL | 是 | DeepSeek 模型名称，例如 deepseek-flash 或 deepseek-v4-pro |
-| WEBHOOK_URL | 是 | 接收日报的 Webhook 地址 |
-
-不要把密钥写进代码、README、普通变量或提交记录。
-
-## 可选 GitHub Actions Variables
-
-进入 **Settings → Secrets and variables → Actions → Variables** 添加：
-
-| Variable | 默认值 | 说明 |
-|---|---|---|
-模型名称和 API Base URL 从 Secrets 读取，不放在普通 Variables 中。
-| WEBHOOK_FORMAT | generic | generic / feishu / wecom / slack |
-| ARXIV_LOOKBACK_DAYS | 4 | 检索最近几天，缓冲调度延迟 |
-| ARXIV_MAX_RESULTS_PER_QUERY | 100 | 每个检索组最多返回数 |
-| MAX_LLM_PAPERS | 32 | 每日最多交给模型分析的候选数 |
-| LLM_BATCH_SIZE | 8 | 单次模型分析的论文数量 |
-| MIN_RELEVANCE_SCORE | 5 | 最低推送分数 |
-| REPORT_MAX_PAPERS | 10 | 日报最多展示论文数 |
-
-### Webhook 格式
-
-- generic：POST JSON，字段包括 title、text、count、papers。
-- feishu：飞书自定义机器人 text 消息。
-- wecom：企业微信群机器人 markdown 消息，正文截断至 3800 字符。
-- slack：Slack Incoming Webhook text 消息。
-
-若使用 generic，自建接收端需接受 HTTP POST JSON。
-
-## 启用与手动运行
-
-1. 合并本功能分支的 Pull Request。
-2. 按上文设置 Secrets（至少 OPENAI_API_KEY 和 WEBHOOK_URL）。
-3. 打开 Actions → Daily CAD AI Research Intelligence → Run workflow，先手动运行一次。
-4. 检查 Actions 日志与目标 Webhook 是否收到消息；通过后每日自动运行。
-
-工作流只有合并到默认分支后，定时 schedule 才会生效。
-
-## 本地运行
-
-Python 3.11：
-
-```bash
-pip install -r requirements.txt
-export OPENAI_API_KEY="..."
-export OPENAI_API_BASE_URL="https://api.deepseek.com"
-export OPENAI_API_MODEL="deepseek-flash"
-export WEBHOOK_URL="..."
-python src/daily_digest.py --dry-run
+```text
+arXiv API
+   │
+   ▼
+采集与去重 ──► DeepSeek 分析 ──► SQLite 论文库
+                                  │
+                         ┌────────┴────────┐
+                         ▼                 ▼
+                     Web 前端          持久化 Outbox
+                                           │
+                                     Webhook 推送
 ```
 
-dry-run 只检索和分析，不推送，也不更新去重缓存。正式运行请去掉 `--dry-run`。
+SQLite 数据库默认放在容器内 `/data/paper_tracker.db`，由 Compose named volume `paper-tracker-data` 持久化。采集游标、论文、分析、任务和待发送通知都存储在这里。
 
-## 评分原则
+## Docker 部署
+
+### 1. 准备配置
+
+```bash
+git clone https://github.com/miminiao/paper-tracker.git
+cd paper-tracker
+cp .env.example .env
+```
+
+编辑 `.env`，至少填写：
+
+| 变量 | 说明 |
+|---|---|
+| APP_USERNAME | Web 页面 Basic Auth 用户名 |
+| APP_PASSWORD | Web 页面密码。请替换示例值，使用长随机密码 |
+| APP_TIMEZONE | 定时任务时区，例如 Asia/Shanghai 或 America/Los_Angeles |
+| OPENAI_API_BASE_URL | DeepSeek OpenAI 兼容 API 地址 |
+| OPENAI_API_MODEL | 你账户可用的 DeepSeek 模型名 |
+| OPENAI_API_KEY | DeepSeek API Key |
+| WEBHOOK_URL | 接收日报的 Webhook URL |
+| WEBHOOK_FORMAT | generic / feishu / wecom / slack |
+
+不要把真实 `.env` 提交到 Git。API Key 和 Webhook URL 只保存在服务器环境文件中。
+
+其他可选变量：
+- `ANALYSIS_HOUR` / `ANALYSIS_MINUTE`：每日分析时间，默认 08:00。
+- `MIN_RELEVANCE_SCORE`：入推送队列最低分数，默认 5。
+- `LLM_BATCH_SIZE`：每批交给模型的论文数，默认 4。
+- `ARXIV_MAX_RESULTS_PER_QUERY`：单个查询时间段的分页上限；超出时会拆分时间段继续检索，默认 2500。
+- `APP_PORT`：主机本地监听端口，默认 8000。
+
+### 2. 启动服务
+
+```bash
+docker compose up -d --build
+docker compose logs -f paper-tracker
+```
+
+默认只绑定到服务器的 `127.0.0.1:8000`。建议通过 Nginx 或 Caddy 反向代理并启用 HTTPS 后再远程访问。若确实需要直接暴露端口，请修改 compose 的端口映射，并确保防火墙和 HTTPS 访问策略合适。
+
+浏览器打开 `http://127.0.0.1:8000`，使用 `APP_USERNAME` / `APP_PASSWORD` 登录。
+
+### 3. 数据持久化和备份
+
+Compose named volume：`paper-tracker-data`，容器内路径：`/data`。升级镜像、重建容器不会删除该卷；不要执行 `docker compose down -v`，除非明确要删除数据库。
+
+建议定期用 SQLite Backup API 备份。示例（在宿主机执行）：
+
+```bash
+CONTAINER=$(docker compose ps -q paper-tracker)
+docker exec "$CONTAINER" python -c "import sqlite3; s=sqlite3.connect('/data/paper_tracker.db'); d=sqlite3.connect('/tmp/paper-tracker-backup.db'); s.backup(d); d.close(); s.close()"
+docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
+```
+
+## Web 页面使用
+
+首页包含：
+
+1. **自动任务开关**：每日自动分析、每日自动推送分别控制。
+2. **历史补跑**：选择日期范围，默认填充最近 90 天。提交后在任务列表查看进度。
+3. **论文库**：按标题/摘要/arXiv ID 搜索，按优先级和提交日期筛选。
+4. **论文详情**：查看原始摘要、PDF 下载链接、AI 分析、技术贡献、产品启示、工程成熟度和推送原因。
+5. **任务和推送队列**：查看运行状态、失败原因，并手动重试任务或推送。
+
+### 两个开关的行为
+
+- **每日自动分析关闭**：停止新建每日定时分析任务；已有任务继续执行，历史回填仍可手动启动。
+- **每日自动推送关闭**：暂停发送，不删除 outbox。新分析产生的日报和已失败的推送继续保存在 SQLite；重新开启后自动继续发送。
+- 两个开关互不影响。可以只分析并在 Web 页面浏览，不向外推送。
+
+## 历史补跑规则
+
+- 页面可选择起止日期，单次范围最多 366 天。
+- 检索 arXiv 的提交日期，包含 CAD 设计、B-rep/几何表示、CAD Agent/代码生成及可迁移 3D 方法。
+- 论文元数据先入库；只有数据库中尚无分析记录的论文才会调用 DeepSeek。
+- 历史补跑分析结果写入论文库，标记来源为 backfill。
+- **历史补跑永远不会创建 outbox，也不会调用 Webhook。**
+- 重复提交同一时间范围不会重复分析已经分析过的论文。
+
+## 推送失败与补发机制
+
+每日分析完成后，符合最低分数的论文形成一条持久化 delivery 记录，状态进入 pending。推送 worker 独立读取 outbox：
+
+- HTTP 成功后标记 sent。
+- 失败后保留 payload、错误原因和尝试次数，按指数退避重试，最长间隔 6 小时。
+- 服务重启时会将中断中的 sending 状态恢复为 pending。
+- 推送开关关闭时不发送，但队列不会清空。
+- 恢复服务/重新开启推送后，worker 自动补发所有到期的 pending 记录。
+
+**投递语义为至少一次（at-least-once）**：如果接收端已经处理请求，但响应在网络中丢失，客户端可能重试并造成重复通知。请求会带 `Idempotency-Key`（日报 period key）；接收端若支持幂等键，可进一步避免重复处理。
+
+## 本地开发和测试
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+export DATABASE_PATH=/tmp/paper-tracker.db
+export APP_PASSWORD=dev-password
+python -m compileall -q src tests
+python -m unittest discover -s tests -v
+uvicorn paper_tracker.main:app --app-dir src --reload
+```
+
+需要通过 `OPENAI_API_KEY`、`OPENAI_API_BASE_URL`、`OPENAI_API_MODEL`、`WEBHOOK_URL` 提供实际服务凭证，才能完成真实 arXiv/DeepSeek/Webhook 联调。单元测试不调用外部服务。
+
+## 研究评分原则
 
 - CAD 相关性：0–4 分。
 - AI/算法创新性：0–3 分。
 - 对 CAD 产品、研发效率或技术路线的潜在影响：0–3 分。
-- P0：9–10；P1：7–8；P2：5–6；低于 5 不推送。
+- P0：9–10；P1：7–8；P2：5–6；低于阈值的论文仍保留分析记录，但不进入推送队列。
 
-分析严格依据 arXiv 标题、摘要、作者和分类，不声称已经阅读全文。代码、数据集、实验指标、工程成熟度必须进一步核验。邻近领域论文必须说明向 CAD 的迁移路径。
+模型严格依据 arXiv 标题、摘要、作者和分类分析，不声称已阅读全文。代码、数据集、实验指标和工程成熟度需要后续核验。
 
-## 当前限制
+## 运行边界
 
-- 当前仅跟踪 arXiv；尚未覆盖 SIGGRAPH、CVPR、NeurIPS、专业期刊和专利。
-- 关键词召回可能漏掉摘要中没有 CAD/几何关键词但实际相关的论文。
-- LLM 研判受摘要信息量限制，不替代阅读全文、代码复现和工程验证。
-- LLM 通过 OpenAI SDK 的兼容接口调用 DeepSeek；Base URL 和模型名由 Secrets 注入。 请求显式设置 `extra_body={"thinking":{"type":"disabled"}}`，关闭 DeepSeek 思考模式。
-- GitHub cron 使用 UTC：固定 16:17 UTC 在洛杉矶夏令时期间会比冬令时晚一小时；GitHub 也可能延迟执行。
-- 去重状态保存在 Actions Cache；缓存失效时，lookback 窗口内旧论文可能重新分析或再次推送。
+- 当前数据源为 arXiv；尚未接入 SIGGRAPH、CVPR、NeurIPS、专业期刊和专利。
+- 检索采用关键词召回，仍可能漏掉摘要中未出现 CAD/几何术语但实际相关的论文。
+- 单个任务执行时由一个应用进程的 APScheduler 管理；生产部署请保持 Uvicorn 单 worker，避免多个调度器重复触发。
+- SQLite 适合单机、小规模并发服务。若将来扩成多副本/高并发，再考虑 PostgreSQL 与独立队列。
