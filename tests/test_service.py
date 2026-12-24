@@ -69,7 +69,7 @@ class ServiceTests(unittest.TestCase):
     def mock_response(self, body):
         response = Mock()
         response.json.return_value = body
-        response.raise_for_status.return_value = None
+        response.status_code = 200
         return response
 
     def test_backfill_never_creates_delivery(self):
@@ -108,6 +108,17 @@ class ServiceTests(unittest.TestCase):
             "errcode": 40058,
             "errmsg": "markdown.content exceed max length 4096",
         })
+        with patch.dict(os.environ, {
+            "WEBHOOK_URL": "https://example.test/hook",
+            "WEBHOOK_FORMAT": "generic",
+            "PUBLIC_BASE_URL": "https://papers.example.com",
+        }), patch("requests.post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "40058"):
+                service.send_webhook(self.delivery())
+
+    def test_generic_preserves_error_body_for_non_2xx_response(self):
+        response = self.mock_response({"errcode": 40058, "errmsg": "payload too long"})
+        response.status_code = 400
         with patch.dict(os.environ, {
             "WEBHOOK_URL": "https://example.test/hook",
             "WEBHOOK_FORMAT": "generic",
