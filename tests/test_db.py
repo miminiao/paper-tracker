@@ -1,0 +1,88 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from paper_tracker import db
+
+class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.original_path = db.DB_PATH
+        db.DB_PATH = Path(self.temp.name) / "test.sqlite3"
+        db.init_db()
+        db.upsert_papers([{
+            "arxiv_id": "2401.00001",
+            "title": "CAD Agent for Parametric Modeling",
+            "abstract": "An AI method for parametric CAD modeling.",
+            "authors": ["A. Author"],
+            "published": "2024-01-01T12:00:00Z",
+            "updated": "2024-01-02T12:00:00Z",
+            "categories": ["cs.CV"],
+            "matched_queries": ["CAD design"],
+            "url": "https://arxiv.org/abs/2401.00001",
+            "pdf_url": "https://arxiv.org/pdf/2401.00001",
+        }])
+
+    def tearDown(self):
+        db.DB_PATH = self.original_path
+        self.temp.cleanup()
+
+    def sample_analysis(self):
+        return {
+            "relevance_score": 9,
+            "topic_tags": ["CAD Agent", "参数化建模"],
+            "one_line_summary": "使用智能体辅助参数化 CAD 建模。",
+            "technical_contribution": "通过工具调用生成建模步骤。",
+            "cad_product_implication": "可用于 CAD 自然语言建模入口。",
+            "engineering_readiness": "摘要未说明",
+            "follow_up": "核验代码和建模成功率。",
+            "reason": "直接针对 CAD 自动化。",
+        }
+
+    def test_settings_are_independent(self):
+        settings = db.get_settings()
+        self.assertTrue(settings["daily_analysis_enabled"])
+        self.assertTrue(settings["daily_push_enabled"])
+        updated = db.update_settings({"daily_analysis_enabled": False})
+        self.assertFalse(updated["daily_analysis_enabled"])
+        self.assertTrue(updated["daily_push_enabled"])
+
+    def test_analysis_and_history_query(self):
+        db.save_analysis("2401.00001", self.sample_analysis(), "test-model", "backfill")
+        items = db.get_qualified_analyses(["2401.00001"], min_score=5)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["score"], 9)
+        self.assertEqual(items[0]["priority"], "P0")
+        future = "2999-01-01T00:00:00+00:00"
+        self.assertEqual(db.get_qualified_analyses(["2401.00001"], 5, future), [])
+
+    def test_outbox_persists_and_is_idempotent(self):
+        payload = {"title": "daily", "text": "paper", "papers": []}
+        first = db.create_delivery("daily:2024-01-01", payload, ["2401.00001"])
+        second = db.create_delivery("daily:2024-01-01", payload, ["2401.00001"])
+        self.assertEqual(first, second)
+        delivery = db.claim_delivery()
+        self.assertIsNotNone(delivery)
+        self.assertEqual(delivery["attempts"], 1)
+        db.mark_delivery_failed(delivery["id"], delivery["attempts"], "temporary outage")
+        with db.connect() as conn:
+            conn.execute("UPDATE deliveries SET next_attempt_at='2000-01-01T00:00:00+00:00' WHERE id=?", (delivery["id"],))
+        retried = db.claim_delivery()
+        self.assertIsNotNone(retried)
+        self.assertEqual(retried["id"], delivery["id"])
+        db.mark_delivery_sent(retried["id"])
+        latest = db.list_deliveries(1)[0]
+        self.assertEqual(latest["status"], "sent")
+
+    def test_jobs_deduplicate_by_key(self):
+        one = db.create_job("daily_analysis", {}, "daily:2024-01-01")
+        two = db.create_job("daily_analysis", {}, "daily:2024-01-01")
+        self.assertEqual(one, two)
+        job = db.claim_job()
+        self.assertEqual(job["id"], one)
+        self.assertEqual(job["status"], "pending")
+        db.finish_job(one, "ok")
+        self.assertEqual(db.get_job(one)["status"], "completed")
+
+if __name__ == "__main__":
+    unittest.main()
