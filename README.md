@@ -130,6 +130,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 export DATABASE_PATH=/tmp/paper-tracker.db
 export APP_PASSWORD=dev-password
+export PYTHONPATH=src
 python -m compileall -q src tests
 python -m unittest discover -s tests -v
 uvicorn paper_tracker.main:app --app-dir src --reload
