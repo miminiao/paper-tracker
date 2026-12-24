@@ -1,0 +1,495 @@
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any
+
+DB_PATH = Path(os.getenv("DATABASE_PATH", "/data/paper_tracker.db"))
+
+DEFAULT_SETTINGS = {
+    "daily_analysis_enabled": "1",
+    "daily_push_enabled": "1",
+    "analysis_cursor": "",
+}
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+def connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=30, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+def init_db() -> None:
+    schema = """
+    CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS papers (
+        arxiv_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        abstract TEXT NOT NULL,
+        authors_json TEXT NOT NULL,
+        published_at TEXT NOT NULL,
+        updated_at TEXT,
+        categories_json TEXT NOT NULL,
+        matched_queries_json TEXT NOT NULL,
+        url TEXT NOT NULL,
+        pdf_url TEXT NOT NULL,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS analyses (
+        arxiv_id TEXT PRIMARY KEY REFERENCES papers(arxiv_id) ON DELETE CASCADE,
+        score INTEGER NOT NULL,
+        priority TEXT NOT NULL,
+        topic_tags_json TEXT NOT NULL,
+        one_line_summary TEXT NOT NULL,
+        technical_contribution TEXT NOT NULL,
+        cad_product_implication TEXT NOT NULL,
+        engineering_readiness TEXT NOT NULL,
+        follow_up TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        model TEXT NOT NULL,
+        analysis_source TEXT NOT NULL,
+        analyzed_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        dedupe_key TEXT UNIQUE,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        progress_current INTEGER NOT NULL DEFAULT 0,
+        progress_total INTEGER NOT NULL DEFAULT 0,
+        message TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        next_attempt_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_jobs_ready ON jobs(status, next_attempt_at, id);
+    CREATE TABLE IF NOT EXISTS deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        period_key TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'pending',
+        payload_json TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TEXT NOT NULL,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        sent_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_deliveries_ready ON deliveries(status, next_attempt_at, id);
+    CREATE TABLE IF NOT EXISTS delivery_items (
+        delivery_id INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+        arxiv_id TEXT NOT NULL REFERENCES papers(arxiv_id) ON DELETE CASCADE,
+        PRIMARY KEY(delivery_id, arxiv_id)
+    );
+    """
+    with connect() as conn:
+        conn.executescript(schema)
+        stamp = now_iso()
+        for key, value in DEFAULT_SETTINGS.items():
+            conn.execute(
+                "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,?,?)",
+                (key, value, stamp),
+            )
+
+def get_setting(key: str, default: str = "") -> str:
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return str(row["value"]) if row else default
+
+def get_settings() -> dict[str, Any]:
+    with connect() as conn:
+        rows = conn.execute("SELECT key,value FROM settings").fetchall()
+    values = {row["key"]: row["value"] for row in rows}
+    return {
+        "daily_analysis_enabled": values.get("daily_analysis_enabled", "1") == "1",
+        "daily_push_enabled": values.get("daily_push_enabled", "1") == "1",
+        "analysis_cursor": values.get("analysis_cursor") or None,
+    }
+
+def update_settings(values: dict[str, bool]) -> dict[str, Any]:
+    allowed = {"daily_analysis_enabled", "daily_push_enabled"}
+    unknown = set(values) - allowed
+    if unknown:
+        raise ValueError("Unsupported settings: " + ", ".join(sorted(unknown)))
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for key, value in values.items():
+            conn.execute(
+                "INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+                (key, "1" if value else "0", stamp),
+            )
+        conn.commit()
+    return get_settings()
+
+def set_analysis_cursor(value: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO settings(key,value,updated_at) VALUES('analysis_cursor',?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+            (value, now_iso()),
+        )
+
+def upsert_papers(papers: list[dict[str, Any]]) -> None:
+    if not papers:
+        return
+    stamp = now_iso()
+    rows = []
+    for paper in papers:
+        rows.append((
+            paper["arxiv_id"], paper["title"], paper["abstract"],
+            json.dumps(paper.get("authors", []), ensure_ascii=False),
+            paper.get("published", ""), paper.get("updated"),
+            json.dumps(paper.get("categories", []), ensure_ascii=False),
+            json.dumps(paper.get("matched_queries", []), ensure_ascii=False),
+            paper["url"], paper["pdf_url"], stamp, stamp,
+        ))
+    with connect() as conn:
+        conn.executemany(
+            """INSERT INTO papers(
+                arxiv_id,title,abstract,authors_json,published_at,updated_at,
+                categories_json,matched_queries_json,url,pdf_url,first_seen_at,last_seen_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(arxiv_id) DO UPDATE SET
+                title=excluded.title, abstract=excluded.abstract, authors_json=excluded.authors_json,
+                published_at=excluded.published_at, updated_at=excluded.updated_at,
+                categories_json=excluded.categories_json, matched_queries_json=excluded.matched_queries_json,
+                url=excluded.url, pdf_url=excluded.pdf_url, last_seen_at=excluded.last_seen_at""",
+            rows,
+        )
+
+def get_unanalyzed_papers(arxiv_ids: list[str]) -> list[dict[str, Any]]:
+    if not arxiv_ids:
+        return []
+    placeholders = ",".join("?" for _ in arxiv_ids)
+    with connect() as conn:
+        rows = conn.execute(
+            f"""SELECT p.* FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id
+                WHERE p.arxiv_id IN ({placeholders}) AND a.arxiv_id IS NULL
+                ORDER BY p.published_at ASC""",
+            arxiv_ids,
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["authors"] = json.loads(item.pop("authors_json"))
+        item["categories"] = json.loads(item.pop("categories_json"))
+        item["matched_queries"] = json.loads(item.pop("matched_queries_json"))
+        item["published"] = item.pop("published_at")
+        result.append(item)
+    return result
+
+def save_analysis(arxiv_id: str, item: dict[str, Any], model: str, source: str) -> None:
+    score = max(0, min(10, int(item.get("relevance_score", 0))))
+    priority = "P0" if score >= 9 else "P1" if score >= 7 else "P2" if score >= 5 else "不推送"
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO analyses(
+                arxiv_id,score,priority,topic_tags_json,one_line_summary,technical_contribution,
+                cad_product_implication,engineering_readiness,follow_up,reason,model,analysis_source,analyzed_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(arxiv_id) DO UPDATE SET
+                score=excluded.score,priority=excluded.priority,topic_tags_json=excluded.topic_tags_json,
+                one_line_summary=excluded.one_line_summary,technical_contribution=excluded.technical_contribution,
+                cad_product_implication=excluded.cad_product_implication,
+                engineering_readiness=excluded.engineering_readiness,follow_up=excluded.follow_up,
+                reason=excluded.reason,model=excluded.model,analysis_source=excluded.analysis_source,
+                analyzed_at=excluded.analyzed_at""",
+            (
+                arxiv_id, score, priority,
+                json.dumps(item.get("topic_tags", []), ensure_ascii=False),
+                str(item.get("one_line_summary", "")),
+                str(item.get("technical_contribution", "")),
+                str(item.get("cad_product_implication", "")),
+                str(item.get("engineering_readiness", "摘要未说明")),
+                str(item.get("follow_up", "")),
+                str(item.get("reason", "")),
+                model, source, now_iso(),
+            ),
+        )
+
+def _paper_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    item["authors"] = json.loads(item.pop("authors_json"))
+    item["categories"] = json.loads(item.pop("categories_json"))
+    item["matched_queries"] = json.loads(item.pop("matched_queries_json"))
+    item["topic_tags"] = json.loads(item.pop("topic_tags_json")) if item.get("topic_tags_json") else []
+    item["published"] = item.pop("published_at")
+    item["score"] = item.pop("score", None)
+    return item
+
+def get_qualified_analyses(arxiv_ids: list[str], min_score: int = 5) -> list[dict[str, Any]]:
+    if not arxiv_ids:
+        return []
+    placeholders = ",".join("?" for _ in arxiv_ids)
+    with connect() as conn:
+        rows = conn.execute(
+            f"""SELECT p.*, a.score,a.priority,a.topic_tags_json,a.one_line_summary,
+                       a.technical_contribution,a.cad_product_implication,a.engineering_readiness,
+                       a.follow_up,a.reason,a.model,a.analysis_source,a.analyzed_at
+                FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id
+                WHERE p.arxiv_id IN ({placeholders}) AND a.score>=?
+                ORDER BY a.score DESC,p.published_at DESC""",
+            [*arxiv_ids, min_score],
+        ).fetchall()
+    return [_paper_from_row(row) for row in rows]
+
+def create_delivery(period_key: str, payload: dict[str, Any], arxiv_ids: list[str]) -> int | None:
+    if not arxiv_ids:
+        return None
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "INSERT OR IGNORE INTO deliveries(period_key,status,payload_json,next_attempt_at,created_at) VALUES(?,?,?,?,?)",
+            (period_key, "pending", json.dumps(payload, ensure_ascii=False), stamp, stamp),
+        )
+        row = conn.execute("SELECT id FROM deliveries WHERE period_key=?", (period_key,)).fetchone()
+        delivery_id = int(row["id"])
+        conn.executemany(
+            "INSERT OR IGNORE INTO delivery_items(delivery_id,arxiv_id) VALUES(?,?)",
+            [(delivery_id, arxiv_id) for arxiv_id in arxiv_ids],
+        )
+        conn.commit()
+    return delivery_id
+
+def claim_delivery() -> dict[str, Any] | None:
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT * FROM deliveries
+               WHERE status='pending' AND next_attempt_at<=?
+               ORDER BY created_at,id LIMIT 1""",
+            (stamp,),
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        conn.execute(
+            "UPDATE deliveries SET status='sending',attempts=attempts+1 WHERE id=?",
+            (row["id"],),
+        )
+        payload = dict(row)
+        payload["attempts"] = int(row["attempts"]) + 1
+        payload["payload"] = json.loads(row["payload_json"])
+        conn.commit()
+        return payload
+
+def mark_delivery_sent(delivery_id: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE deliveries SET status='sent',sent_at=?,last_error='' WHERE id=?",
+            (now_iso(), delivery_id),
+        )
+
+def mark_delivery_failed(delivery_id: int, attempts: int, error: str) -> None:
+    delay_minutes = min(360, 2 ** min(max(attempts, 1), 8))
+    next_time = (datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)).isoformat()
+    with connect() as conn:
+        conn.execute(
+            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error=? WHERE id=?",
+            (next_time, error[:2000], delivery_id),
+        )
+
+def retry_delivery(delivery_id: int) -> bool:
+    with connect() as conn:
+        cursor = conn.execute(
+            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error='' WHERE id=? AND status!='sent'",
+            (now_iso(), delivery_id),
+        )
+        return cursor.rowcount > 0
+
+def create_job(kind: str, payload: dict[str, Any], dedupe_key: str | None = None) -> int:
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """INSERT OR IGNORE INTO jobs(kind,status,payload_json,dedupe_key,next_attempt_at,created_at)
+               VALUES(?, 'pending', ?, ?, ?, ?)""",
+            (kind, json.dumps(payload, ensure_ascii=False), dedupe_key, stamp, stamp),
+        )
+        if dedupe_key:
+            row = conn.execute("SELECT id FROM jobs WHERE dedupe_key=?", (dedupe_key,)).fetchone()
+        else:
+            row = conn.execute("SELECT last_insert_rowid() AS id").fetchone()
+        return int(row["id"])
+
+def claim_job() -> dict[str, Any] | None:
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT * FROM jobs
+               WHERE status IN ('pending','failed') AND next_attempt_at<=? AND attempts<8
+               ORDER BY created_at,id LIMIT 1""",
+            (stamp,),
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        conn.execute(
+            "UPDATE jobs SET status='running',attempts=attempts+1,started_at=?,error='' WHERE id=?",
+            (stamp, row["id"]),
+        )
+        payload = dict(row)
+        payload["attempts"] = int(row["attempts"]) + 1
+        payload["payload"] = json.loads(row["payload_json"])
+        conn.commit()
+        return payload
+
+def update_job_progress(job_id: int, current: int, total: int, message: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE jobs SET progress_current=?,progress_total=?,message=? WHERE id=?",
+            (current, total, message[:500], job_id),
+        )
+
+def finish_job(job_id: int, message: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='completed',message=?,finished_at=?,error='',progress_current=progress_total WHERE id=?",
+            (message[:1000], now_iso(), job_id),
+        )
+
+def fail_job(job_id: int, attempts: int, error: str) -> None:
+    delay_minutes = min(240, 2 ** min(max(attempts, 1), 7))
+    next_time = (datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)).isoformat()
+    with connect() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='failed',error=?,message='运行失败，等待自动重试',next_attempt_at=? WHERE id=?",
+            (error[:4000], next_time, job_id),
+        )
+
+def retry_job(job_id: int) -> bool:
+    with connect() as conn:
+        cursor = conn.execute(
+            "UPDATE jobs SET status='pending',attempts=0,next_attempt_at=?,error='',message='已手动重新排队' WHERE id=? AND status IN ('failed','completed')",
+            (now_iso(), job_id),
+        )
+        return cursor.rowcount > 0
+
+def recover_interrupted_work() -> None:
+    with connect() as conn:
+        conn.execute("UPDATE jobs SET status='pending',message='服务重启后恢复任务' WHERE status='running'")
+        # Outbox retries are at-least-once. The Idempotency-Key header reduces duplicate delivery
+        # when the receiving webhook supports idempotency.
+        conn.execute("UPDATE deliveries SET status='pending',last_error='服务重启后恢复发送' WHERE status='sending'")
+
+def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        result.append(item)
+    return result
+
+def get_job(job_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not row:
+        return None
+    item = dict(row)
+    item["payload"] = json.loads(item.pop("payload_json"))
+    return item
+
+def list_papers(page: int = 1, page_size: int = 25, query: str = "", priority: str = "", start_date: str = "", end_date: str = "") -> dict[str, Any]:
+    clauses = []
+    params: list[Any] = []
+    if query:
+        clauses.append("(p.title LIKE ? OR p.abstract LIKE ? OR p.arxiv_id LIKE ?)")
+        term = "%" + query + "%"
+        params.extend([term, term, term])
+    if priority:
+        clauses.append("a.priority=?")
+        params.append(priority)
+    if start_date:
+        clauses.append("substr(p.published_at,1,10)>=?")
+        params.append(start_date)
+    if end_date:
+        clauses.append("substr(p.published_at,1,10)<=?")
+        params.append(end_date)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    offset = (page - 1) * page_size
+    with connect() as conn:
+        total = conn.execute(
+            "SELECT COUNT(*) AS n FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id" + where,
+            params,
+        ).fetchone()["n"]
+        rows = conn.execute(
+            """SELECT p.*,a.score,a.priority,a.topic_tags_json,a.one_line_summary,a.reason,
+                      a.analysis_source,a.analyzed_at
+               FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id"""
+            + where + " ORDER BY p.published_at DESC LIMIT ? OFFSET ?",
+            [*params, page_size, offset],
+        ).fetchall()
+    items = []
+    for row in rows:
+        item = _paper_from_row(row)
+        items.append(item)
+    return {"items": items, "total": total, "page": page, "page_size": page_size, "pages": (total + page_size - 1) // page_size}
+
+def get_paper(arxiv_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT p.*,a.score,a.priority,a.topic_tags_json,a.one_line_summary,
+                      a.technical_contribution,a.cad_product_implication,a.engineering_readiness,
+                      a.follow_up,a.reason,a.model,a.analysis_source,a.analyzed_at
+               FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id
+               WHERE p.arxiv_id=?""",
+            (arxiv_id,),
+        ).fetchone()
+        if not row:
+            return None
+        item = _paper_from_row(row)
+        delivery_rows = conn.execute(
+            """SELECT d.id,d.status,d.attempts,d.last_error,d.created_at,d.sent_at
+               FROM delivery_items di JOIN deliveries d ON d.id=di.delivery_id
+               WHERE di.arxiv_id=? ORDER BY d.id DESC""",
+            (arxiv_id,),
+        ).fetchall()
+    item["deliveries"] = [dict(row) for row in delivery_rows]
+    return item
+
+def overview() -> dict[str, Any]:
+    with connect() as conn:
+        counts = conn.execute(
+            """SELECT
+                (SELECT COUNT(*) FROM papers) AS papers,
+                (SELECT COUNT(*) FROM analyses) AS analyzed,
+                (SELECT COUNT(*) FROM analyses WHERE score>=5) AS qualified,
+                (SELECT COUNT(*) FROM deliveries WHERE status='pending') AS pending_deliveries,
+                (SELECT COUNT(*) FROM deliveries WHERE status='sent') AS sent_deliveries,
+                (SELECT COUNT(*) FROM jobs WHERE status IN ('pending','running','failed')) AS active_jobs"""
+        ).fetchone()
+        recent = conn.execute(
+            """SELECT id,status,attempts,last_error,created_at,sent_at
+               FROM deliveries ORDER BY id DESC LIMIT 8"""
+        ).fetchall()
+    return {"counts": dict(counts), "recent_deliveries": [dict(row) for row in recent], "settings": get_settings()}
+
+def list_deliveries(limit: int = 50) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM deliveries ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        result.append(item)
+    return result
