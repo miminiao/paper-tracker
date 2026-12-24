@@ -140,6 +140,8 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 
 ## 本地开发和测试
 
+本地开发环境也建议使用 Python 3.14（仓库通过 `.python-version` 声明版本）。
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
