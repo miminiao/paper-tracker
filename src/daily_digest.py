@@ -124,11 +124,11 @@ def analyze(papers):
     model = (
         os.getenv("OPENAI_API_MODEL", "").strip()
         or os.getenv("OPENAI_MODEL", "").strip()
-        or "deepseek-chat"
+        or "deepseek-flash"
     )
     base_url = os.getenv("OPENAI_API_BASE_URL", "").strip() or None
     max_papers = env_int("MAX_LLM_PAPERS", 32)
-    batch_size = env_int("LLM_BATCH_SIZE", 8)
+    batch_size = env_int("LLM_BATCH_SIZE", 4)
     min_score = env_int("MIN_RELEVANCE_SCORE", 5, minimum=0)
     ranked = sorted(papers, key=lambda p: (heuristic(p), p["published"]), reverse=True)[:max_papers]
     client = OpenAI(api_key=key, base_url=base_url, timeout=120, max_retries=2)
@@ -138,13 +138,16 @@ def analyze(papers):
         batch = ranked[offset:offset + batch_size]
         compact = [{k: p[k] for k in ("arxiv_id", "title", "abstract", "authors", "published", "categories", "url")} for p in batch]
         response = client.chat.completions.create(
-            model=model, temperature=0.2, response_format={"type": "json_object"},
+            model=model, temperature=0.2, max_tokens=8192,
+            response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": "分析以下输入论文并完整返回 JSON：\n" + json.dumps(compact, ensure_ascii=False)}
             ]
         )
         raw = response.choices[0].message.content or "{}"
+        if not raw.strip():
+            raise RuntimeError("DeepSeek returned an empty JSON response; check model output limits and retry.")
         parsed = json.loads(raw)
         for item in parsed.get("papers", []):
             aid = str(item.get("arxiv_id", "")).strip()
