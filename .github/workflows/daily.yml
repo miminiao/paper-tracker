@@ -25,6 +25,6 @@ jobs:
         env:
           DATABASE_PATH: /tmp/paper-tracker-test.db
           APP_PASSWORD: test-password
-        run: python -m unittest discover -s tests -v
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
       - name: Build Docker image
         run: docker build -t paper-tracker:test .
