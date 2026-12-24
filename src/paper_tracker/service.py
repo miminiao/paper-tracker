@@ -132,7 +132,7 @@ def run_analysis_job(job: dict[str, Any]) -> str:
     if qualified:
         payload = _make_delivery_payload(qualified, period)
         db.create_delivery(
-            period_key=f"daily:{period}",
+            period_key=f"daily:{period}:job-{job_id}",
             payload=payload,
             arxiv_ids=[item["arxiv_id"] for item in qualified],
         )
