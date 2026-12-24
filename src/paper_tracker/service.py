@@ -1,13 +1,21 @@
 import json
 import os
-from datetime import date, datetime, time, timedelta, timezone
+import time
+import uuid
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from . import analyzer, arxiv_client, db
 
+
+WECOM_MARKDOWN_MAX_BYTES = 3800
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
 
 def _parse_cursor(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
@@ -15,10 +23,12 @@ def _parse_cursor(value: str) -> datetime:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
 
+
 def _local_date(dt: datetime | None = None) -> str:
     timezone_name = os.getenv("APP_TIMEZONE", "Asia/Shanghai")
     zone = ZoneInfo(timezone_name)
     return (dt or _utc_now()).astimezone(zone).date().isoformat()
+
 
 def _min_score() -> int:
     raw = os.getenv("MIN_RELEVANCE_SCORE", "5").strip() or "5"
@@ -26,6 +36,7 @@ def _min_score() -> int:
     if value < 0 or value > 10:
         raise ValueError("MIN_RELEVANCE_SCORE must be between 0 and 10")
     return value
+
 
 def _format_paper(item: dict[str, Any], number: int) -> str:
     authors = ", ".join(item.get("authors", [])[:5]) or "作者未提供"
@@ -41,6 +52,7 @@ def _format_paper(item: dict[str, Any], number: int) -> str:
         f"**推送原因：** {item.get('reason','')}",
         f"**建议跟进：** {item.get('follow_up','')}",
     ])
+
 
 def _make_delivery_payload(items: list[dict[str, Any]], period: str) -> dict[str, Any]:
     lines = [
@@ -68,6 +80,194 @@ def _make_delivery_payload(items: list[dict[str, Any]], period: str) -> dict[str
         } for item in items],
     }
 
+
+def _public_base_url() -> str:
+    value = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if not value:
+        raise RuntimeError("PUBLIC_BASE_URL is not configured; set it to the public server URL")
+    if not value.startswith(("https://", "http://")):
+        raise RuntimeError("PUBLIC_BASE_URL must start with https:// or http://")
+    return value
+
+
+def _clip_utf8(value: Any, max_bytes: int) -> str:
+    text = " ".join(str(value or "").split())
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    suffix = "…"
+    budget = max(0, max_bytes - len(suffix.encode("utf-8")))
+    result: list[str] = []
+    used = 0
+    for char in text:
+        size = len(char.encode("utf-8"))
+        if used + size > budget:
+            break
+        result.append(char)
+        used += size
+    return "".join(result) + suffix
+
+
+def _digest_text(payload: dict[str, Any], markdown: bool, max_bytes: int | None = None) -> str:
+    base_url = _public_base_url()
+    library_url = f"{base_url}/library"
+    papers = payload.get("papers") or []
+    period = str(payload.get("title") or "").rsplit("|", 1)[-1].strip()
+    header = (
+        f"# CAD + AI 每日研究情报 | {period}\n本次有 {len(papers)} 篇新完成分析且达到推送阈值的论文。"
+        if markdown else
+        f"CAD + AI 每日研究情报 | {period}\n本次有 {len(papers)} 篇新完成分析且达到推送阈值的论文。"
+    )
+
+    blocks: list[str] = []
+    included = 0
+    for index, item in enumerate(papers, 1):
+        arxiv_id = str(item.get("arxiv_id") or "").strip()
+        detail_url = f"{base_url}/library/papers/{quote(arxiv_id, safe='')}"
+        title = _clip_utf8(item.get("title") or arxiv_id, 220)
+        summary = _clip_utf8(item.get("summary") or "", 280)
+        reason = _clip_utf8(item.get("reason") or "", 160)
+        score = item.get("score", "—")
+        priority = item.get("priority", "")
+        published = str(item.get("published") or "")[:10]
+        if markdown:
+            heading = f"**{index}. [{title}]({detail_url})**"
+            metadata = f"评分 {score}/10 · {priority} · {published}"
+            parts = [heading, metadata]
+            if summary:
+                parts.append(f"> {summary}")
+            if reason:
+                parts.append(f"> 推送原因：{reason}")
+        else:
+            heading = f"{index}. {title}"
+            metadata = f"评分 {score}/10 · {priority} · {published}"
+            parts = [heading, metadata, f"详情：{detail_url}"]
+            if summary:
+                parts.append(f"摘要：{summary}")
+            if reason:
+                parts.append(f"推送原因：{reason}")
+        block = "\n".join(parts)
+        candidate_blocks = [*blocks, block]
+        omitted = len(papers) - len(candidate_blocks)
+        suffix = (
+            f"\n\n另有 {omitted} 篇，请打开论文库查看：{library_url}"
+            if omitted else f"\n\n完整论文库：{library_url}"
+        )
+        candidate = header + "\n\n" + "\n\n".join(candidate_blocks) + suffix
+        if max_bytes is not None and len(candidate.encode("utf-8")) > max_bytes:
+            break
+        blocks.append(block)
+        included = len(blocks)
+
+    omitted = len(papers) - included
+    if omitted:
+        footer = f"\n\n另有 {omitted} 篇，请打开论文库查看：{library_url}"
+    else:
+        footer = f"\n\n完整论文库：{library_url}"
+    result = header + ("\n\n" + "\n\n".join(blocks) if blocks else "") + footer
+    if max_bytes is not None and len(result.encode("utf-8")) > max_bytes:
+        # Header and library link are deliberately kept; this is only a last-resort guard.
+        result = _clip_utf8(header, max_bytes - len(footer.encode("utf-8"))) + footer
+    if max_bytes is not None and len(result.encode("utf-8")) > max_bytes:
+        raise RuntimeError("Generated webhook message exceeds its configured byte limit")
+    return result
+
+
+def _check_application_response(result: Any, fmt: str) -> None:
+    if not isinstance(result, dict):
+        raise RuntimeError("Webhook returned an invalid application response: " + repr(result)[:1000])
+
+    if fmt == "wecom":
+        code = result.get("errcode")
+        if code is None or str(code) != "0":
+            raise RuntimeError("Webhook returned an application error: " + json.dumps(result, ensure_ascii=False))
+        return
+
+    if fmt in {"feishu", "welink"}:
+        code = result.get("code")
+        if code is None or str(code) != "0":
+            raise RuntimeError("Webhook returned an application error: " + json.dumps(result, ensure_ascii=False))
+        return
+
+    # Generic has no universal response schema. Still inspect common application-level
+    # fields so a 2xx response such as WeCom's {"errcode":40058} is not marked as sent.
+    if "errcode" in result and str(result["errcode"]) != "0":
+        raise RuntimeError("Webhook returned an application error: " + json.dumps(result, ensure_ascii=False))
+    if "code" in result and str(result["code"]) not in {"0", "200"}:
+        raise RuntimeError("Webhook returned an application error: " + json.dumps(result, ensure_ascii=False))
+    if result.get("success") is False or str(result.get("status", "")).lower() in {"error", "failed", "failure"}:
+        raise RuntimeError("Webhook returned an application error: " + json.dumps(result, ensure_ascii=False))
+
+
+def _response_result(response: Any, fmt: str) -> None:
+    try:
+        result = response.json()
+    except (ValueError, AttributeError):
+        if fmt in {"feishu", "wecom", "welink"}:
+            raise RuntimeError(f"{fmt} webhook returned a non-JSON response; application success cannot be verified")
+        # Generic webhooks do not share a response schema; HTTP 2xx is the fallback.
+        return
+    _check_application_response(result, fmt)
+
+
+def send_webhook(delivery: dict[str, Any]) -> None:
+    url = os.getenv("WEBHOOK_URL", "").strip()
+    if not url:
+        raise RuntimeError("WEBHOOK_URL is not configured")
+    payload = delivery["payload"]
+    fmt = os.getenv("WEBHOOK_FORMAT", "generic").strip().lower() or "generic"
+    allowed_formats = {"generic", "feishu", "wecom", "welink"}
+    if fmt not in allowed_formats:
+        raise ValueError("WEBHOOK_FORMAT must be generic, feishu, wecom, or welink")
+
+    import requests
+
+    if fmt == "wecom":
+        message = _digest_text(payload, markdown=True, max_bytes=WECOM_MARKDOWN_MAX_BYTES)
+        body = {"msgtype": "markdown", "markdown": {"content": message}}
+    elif fmt == "feishu":
+        message = _digest_text(payload, markdown=False, max_bytes=28 * 1024)
+        body = {"msg_type": "text", "content": {"text": message}}
+    elif fmt == "welink":
+        message = _digest_text(payload, markdown=False)
+        body = {
+            "messageType": "text",
+            "content": {"text": message},
+            "timeStamp": int(time.time() * 1000),
+            "uuid": uuid.uuid4().hex,
+            "isAt": False,
+            "isAtAll": False,
+        }
+    else:
+        message = _digest_text(payload, markdown=False)
+        base_url = _public_base_url()
+        body = {
+            "title": payload.get("title", "CAD + AI 每日研究情报"),
+            "text": message,
+            "count": payload.get("count", len(payload.get("papers") or [])),
+            "papers": [{
+                "arxiv_id": item.get("arxiv_id"),
+                "title": item.get("title"),
+                "score": item.get("score"),
+                "priority": item.get("priority"),
+                "reason": item.get("reason"),
+                "summary": item.get("summary"),
+                "detail_url": f"{base_url}/library/papers/{quote(str(item.get('arxiv_id') or ''), safe='')}",
+                "url": item.get("url"),
+                "pdf_url": item.get("pdf_url"),
+            } for item in payload.get("papers") or []],
+        }
+
+    response = requests.post(
+        url,
+        json=body,
+        headers={"Idempotency-Key": str(delivery["period_key"])},
+        timeout=30,
+    )
+    response.raise_for_status()
+    _response_result(response, fmt)
+
+
 def run_analysis_job(job: dict[str, Any]) -> str:
     kind = job["kind"]
     payload = job.get("payload", {})
@@ -76,14 +276,13 @@ def run_analysis_job(job: dict[str, Any]) -> str:
     if kind == "backfill":
         start_day = date.fromisoformat(payload["start_date"])
         end_day = date.fromisoformat(payload["end_date"])
-        start = datetime.combine(start_day, time.min, tzinfo=timezone.utc)
-        end = datetime.combine(end_day, time(23, 59), tzinfo=timezone.utc)
+        start = datetime.combine(start_day, dt_time.min, tzinfo=timezone.utc)
+        end = datetime.combine(end_day, dt_time(23, 59), tzinfo=timezone.utc)
         cursor_before = None
     else:
         cursor_before = db.get_setting("analysis_cursor", "").strip() or None
         end = _utc_now()
         if cursor_before:
-            # Re-query a small overlap to catch delayed index visibility; existing analyses are skipped.
             start = _parse_cursor(cursor_before) - timedelta(days=2)
         else:
             start = end - timedelta(days=2)
@@ -105,11 +304,9 @@ def run_analysis_job(job: dict[str, Any]) -> str:
     batch_size_raw = os.getenv("LLM_BATCH_SIZE", "4").strip() or "4"
     batch_size = max(1, min(10, int(batch_size_raw)))
     analyzed_count = 0
-    model_name = os.getenv("OPENAI_API_MODEL", "").strip()
     for offset in range(0, len(unanalyzed), batch_size):
         batch = unanalyzed[offset:offset + batch_size]
         results, actual_model = analyzer.analyze_batch(batch)
-        model_name = actual_model
         for item in results:
             db.save_analysis(item["arxiv_id"], item, actual_model, source)
             analyzed_count += 1
@@ -141,39 +338,6 @@ def run_analysis_job(job: dict[str, Any]) -> str:
     db.set_analysis_cursor(end.isoformat())
     return f"每日分析完成：检索 {len(fetched)} 篇候选，新分析 {analyzed_count} 篇，达到推送阈值 {len(qualified)} 篇。"
 
-def send_webhook(delivery: dict[str, Any]) -> None:
-    url = os.getenv("WEBHOOK_URL", "").strip()
-    if not url:
-        raise RuntimeError("WEBHOOK_URL is not configured")
-    payload = delivery["payload"]
-    fmt = os.getenv("WEBHOOK_FORMAT", "generic").strip().lower() or "generic"
-    if fmt == "slack":
-        body = {"text": payload["text"][:12000]}
-    elif fmt == "feishu":
-        body = {"msg_type": "text", "content": {"text": payload["text"][:12000]}}
-    elif fmt == "wecom":
-        body = {"msgtype": "markdown", "markdown": {"content": payload["text"][:3800]}}
-    elif fmt == "generic":
-        body = payload
-    else:
-        raise ValueError("WEBHOOK_FORMAT must be generic, feishu, wecom, or slack")
-
-    import requests
-    response = requests.post(
-        url,
-        json=body,
-        headers={"Idempotency-Key": str(delivery["period_key"])},
-        timeout=30,
-    )
-    response.raise_for_status()
-    if fmt in {"feishu", "wecom"}:
-        try:
-            result = response.json()
-        except ValueError:
-            result = {}
-        code = result.get("code") if fmt == "feishu" else result.get("errcode")
-        if code not in (None, 0):
-            raise RuntimeError("Webhook returned an application error: " + json.dumps(result, ensure_ascii=False))
 
 def deliver_one() -> bool:
     if not db.get_settings()["daily_push_enabled"]:
