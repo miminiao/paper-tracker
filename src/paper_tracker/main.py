@@ -1,0 +1,239 @@
+import hmac
+import os
+from contextlib import asynccontextmanager
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
+
+from . import db, service
+
+APP_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
+security = HTTPBasic()
+scheduler = BackgroundScheduler()
+
+def require_auth(credentials: HTTPBasicCredentials = Depends(security)) -> str:
+    expected_user = os.getenv("APP_USERNAME", "admin")
+    expected_password = os.getenv("APP_PASSWORD", "").strip()
+    if not expected_password:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="APP_PASSWORD is not configured. Set it in the Docker environment.",
+        )
+    ok_user = hmac.compare_digest(credentials.username, expected_user)
+    ok_password = hmac.compare_digest(credentials.password, expected_password)
+    if not (ok_user and ok_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return credentials.username
+
+def _timezone() -> ZoneInfo:
+    return ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Shanghai"))
+
+def _daily_key() -> str:
+    return "daily-analysis:" + datetime.now(_timezone()).date().isoformat()
+
+def enqueue_daily_analysis() -> int | None:
+    if not db.get_settings()["daily_analysis_enabled"]:
+        return None
+    return db.create_job("daily_analysis", {}, dedupe_key=_daily_key())
+
+def maybe_enqueue_startup_catchup() -> None:
+    if not db.get_settings()["daily_analysis_enabled"]:
+        return
+    cursor = db.get_setting("analysis_cursor", "").strip()
+    if not cursor:
+        enqueue_daily_analysis()
+        return
+    parsed = datetime.fromisoformat(cursor)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - parsed.astimezone(timezone.utc) >= timedelta(hours=20):
+        enqueue_daily_analysis()
+
+def process_one_job() -> None:
+    job = db.claim_job()
+    if not job:
+        return
+    try:
+        if job["kind"] not in {"daily_analysis", "backfill"}:
+            raise ValueError("Unsupported job kind: " + str(job["kind"]))
+        message = service.run_analysis_job(job)
+        db.finish_job(int(job["id"]), message)
+    except Exception as exc:
+        db.fail_job(int(job["id"]), int(job["attempts"]), str(exc))
+        print(f"Job {job['id']} failed; retry scheduled: {exc}", flush=True)
+
+def process_outbox() -> None:
+    if not db.get_settings()["daily_push_enabled"]:
+        return
+    # Limit each tick so a large recovery queue does not monopolize the worker.
+    for _ in range(5):
+        if not service.deliver_one():
+            break
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()
+    db.recover_interrupted_work()
+    timezone_name = os.getenv("APP_TIMEZONE", "Asia/Shanghai")
+    zone = ZoneInfo(timezone_name)
+    analysis_hour = int(os.getenv("ANALYSIS_HOUR", "8"))
+    analysis_minute = int(os.getenv("ANALYSIS_MINUTE", "0"))
+    scheduler.add_job(
+        process_one_job, "interval", seconds=5, id="job-worker",
+        max_instances=1, coalesce=True, replace_existing=True,
+    )
+    scheduler.add_job(
+        process_outbox, "interval", seconds=30, id="outbox-worker",
+        max_instances=1, coalesce=True, replace_existing=True,
+    )
+    scheduler.add_job(
+        enqueue_daily_analysis,
+        CronTrigger(hour=analysis_hour, minute=analysis_minute, timezone=zone),
+        id="daily-analysis-trigger", max_instances=1, coalesce=True, replace_existing=True,
+    )
+    scheduler.start()
+    maybe_enqueue_startup_catchup()
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
+
+app = FastAPI(
+    title="Paper Tracker",
+    version="2.0.0",
+    lifespan=lifespan,
+    dependencies=[Depends(require_auth)],
+)
+app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
+
+class SettingsUpdate(BaseModel):
+    daily_analysis_enabled: bool | None = None
+    daily_push_enabled: bool | None = None
+
+class BackfillRequest(BaseModel):
+    start_date: date
+    end_date: date
+
+@app.get("/", response_class=HTMLResponse)
+async def dashboard(request: Request):
+    return templates.TemplateResponse(request=request, name="index.html", context={})
+
+@app.get("/papers/{arxiv_id}", response_class=HTMLResponse)
+async def paper_page(request: Request, arxiv_id: str):
+    if not db.get_paper(arxiv_id):
+        raise HTTPException(status_code=404, detail="Paper not found")
+    return templates.TemplateResponse(request=request, name="paper.html", context={"arxiv_id": arxiv_id})
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True, "service": "paper-tracker"}
+
+@app.get("/api/overview")
+async def api_overview():
+    data = db.overview()
+    data["timezone"] = os.getenv("APP_TIMEZONE", "Asia/Shanghai")
+    data["analysis_schedule"] = f'{int(os.getenv("ANALYSIS_HOUR", "8")):02d}:{int(os.getenv("ANALYSIS_MINUTE", "0")):02d}'
+    return data
+
+@app.get("/api/settings")
+async def api_settings():
+    return {
+        **db.get_settings(),
+        "timezone": os.getenv("APP_TIMEZONE", "Asia/Shanghai"),
+        "analysis_schedule": f'{int(os.getenv("ANALYSIS_HOUR", "8")):02d}:{int(os.getenv("ANALYSIS_MINUTE", "0")):02d}',
+    }
+
+@app.put("/api/settings")
+async def api_update_settings(payload: SettingsUpdate):
+    values = payload.model_dump(exclude_none=True)
+    before = db.get_settings()
+    after = db.update_settings(values)
+    # Resuming analysis triggers one catch-up run immediately; it does not send a notification itself.
+    if values.get("daily_analysis_enabled") is True and not before["daily_analysis_enabled"]:
+        db.create_job(
+            "daily_analysis", {},
+            dedupe_key="resume-analysis:" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
+        )
+    return after
+
+@app.get("/api/papers")
+async def api_papers(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    q: str = Query("", max_length=200),
+    priority: str = Query("", max_length=20),
+    start_date: str = Query("", max_length=10),
+    end_date: str = Query("", max_length=10),
+):
+    allowed_priorities = {"", "P0", "P1", "P2", "不推送"}
+    if priority not in allowed_priorities:
+        raise HTTPException(status_code=400, detail="Invalid priority")
+    for value in (start_date, end_date):
+        if value:
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Dates must use YYYY-MM-DD")
+    return db.list_papers(page, page_size, q, priority, start_date, end_date)
+
+@app.get("/api/papers/{arxiv_id}")
+async def api_paper_detail(arxiv_id: str):
+    item = db.get_paper(arxiv_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    return item
+
+@app.post("/api/backfills", status_code=202)
+async def api_create_backfill(payload: BackfillRequest):
+    if payload.end_date < payload.start_date:
+        raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
+    if payload.end_date > date.today():
+        raise HTTPException(status_code=400, detail="end_date cannot be in the future")
+    if (payload.end_date - payload.start_date).days > 366:
+        raise HTTPException(status_code=400, detail="A single backfill is limited to 366 days")
+    job_id = db.create_job(
+        "backfill",
+        {"start_date": payload.start_date.isoformat(), "end_date": payload.end_date.isoformat(), "push": False},
+    )
+    return {"job_id": job_id, "status": "pending", "message": "已加入历史补跑队列；该任务只分析入库，不会触发推送。"}
+
+@app.get("/api/jobs")
+async def api_jobs(limit: int = Query(20, ge=1, le=100)):
+    return {"items": db.list_jobs(limit)}
+
+@app.get("/api/jobs/{job_id}")
+async def api_job(job_id: int):
+    item = db.get_job(job_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return item
+
+@app.post("/api/jobs/{job_id}/retry")
+async def api_retry_job(job_id: int):
+    if not db.retry_job(job_id):
+        raise HTTPException(status_code=409, detail="Job is not retryable")
+    return {"job_id": job_id, "status": "pending"}
+
+@app.get("/api/deliveries")
+async def api_deliveries(limit: int = Query(30, ge=1, le=100)):
+    return {"items": db.list_deliveries(limit)}
+
+@app.post("/api/deliveries/{delivery_id}/retry")
+async def api_retry_delivery(delivery_id: int):
+    if not db.retry_delivery(delivery_id):
+        raise HTTPException(status_code=409, detail="Delivery not found or already sent")
+    return {"delivery_id": delivery_id, "status": "pending"}
