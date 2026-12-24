@@ -1,5 +1,7 @@
 # Paper Tracker · CAD + AI Research Intelligence
 
+Runtime: Python 3.14 (Docker image: `python:3.14-slim`).
+
 Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生产运行方式为 **Docker Compose + FastAPI + SQLite**，不依赖 GitHub Actions 定时运行，也不需要独立数据库服务器。
 
 ## 功能
