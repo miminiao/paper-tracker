@@ -227,7 +227,7 @@ def send_webhook(delivery: dict[str, Any]) -> None:
         message = _digest_text(payload, markdown=True, max_bytes=WECOM_MARKDOWN_MAX_BYTES)
         body = {"msgtype": "markdown", "markdown": {"content": message}}
     elif fmt == "feishu":
-        message = _digest_text(payload, markdown=False, max_bytes=28 * 1024)
+        message = _digest_text(payload, markdown=False, max_bytes=18 * 1024)
         body = {"msg_type": "text", "content": {"text": message}}
     elif fmt == "welink":
         message = _digest_text(payload, markdown=False)
