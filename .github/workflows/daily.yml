@@ -1,6 +1,8 @@
 name: Daily CAD AI Research Intelligence
 
 on:
+  pull_request:
+    branches: [main]
   schedule:
     # 08:17 PST / 09:17 PDT in Los Angeles. GitHub cron uses UTC and may be delayed.
     - cron: "17 16 * * *"
@@ -14,7 +16,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check Python syntax
+        run: python -m py_compile src/daily_digest.py
+
   digest:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
