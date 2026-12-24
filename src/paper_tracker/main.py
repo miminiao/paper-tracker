@@ -126,7 +126,10 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="Paper Tracker", version="2.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Paper Tracker", version="2.1.0", lifespan=lifespan,
+    docs_url=None, redoc_url=None, openapi_url=None,
+)
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
 admin = APIRouter(dependencies=[Depends(require_auth)])
 
