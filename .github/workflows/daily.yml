@@ -1,0 +1,52 @@
+name: Daily CAD AI Research Intelligence
+
+on:
+  schedule:
+    - cron: "17 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cad-ai-research-intelligence
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Restore deduplication cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/
+          key: paper-tracker-$ runner.os }}-$ github.run_id }}
+          restore-keys: |
+            paper-tracker-$ runner.os }}-
+      - name: Run daily digest
+        env:
+          OPENAI_API_KEY: $ secrets.OPENAI_API_KEY }}
+          WEBHOOK_URL: $ secrets.WEBHOOK_URL }}
+          OPENAI_MODEL: $ vars.OPENAI_MODEL }}
+          WEBHOOK_FORMAT: $ vars.WEBHOOK_FORMAT }}
+          ARXIV_LOOKBACK_DAYS: $ vars.ARXIV_LOOKBACK_DAYS }}
+          ARXIV_MAX_RESULTS_PER_QUERY: $ vars.ARXIV_MAX_RESULTS_PER_QUERY }}
+          MAX_LLM_PAPERS: $ vars.MAX_LLM_PAPERS }}
+          LLM_BATCH_SIZE: $ vars.LLM_BATCH_SIZE }}
+          MIN_RELEVANCE_SCORE: $ vars.MIN_RELEVANCE_SCORE }}
+          REPORT_MAX_PAPERS: $ vars.REPORT_MAX_PAPERS }}
+        run: python src/daily_digest.py
+      - name: Save deduplication cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/
+          key: paper-tracker-$ runner.os }}-$ github.run_id }}
