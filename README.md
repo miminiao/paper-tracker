@@ -51,7 +51,8 @@ cp .env.example .env
 | OPENAI_API_MODEL | 你账户可用的 DeepSeek 模型名 |
 | OPENAI_API_KEY | DeepSeek API Key |
 | WEBHOOK_URL | 接收日报的 Webhook URL |
-| WEBHOOK_FORMAT | generic / feishu / wecom / slack |
+| WEBHOOK_FORMAT | generic / feishu / wecom / welink |
+| PUBLIC_BASE_URL | 对外可访问的服务地址，用于生成通知中的论文详情链接，例如 https://papers.example.com |
 
 不要把真实 `.env` 提交到 Git。API Key 和 Webhook URL 只保存在服务器环境文件中。
 
@@ -71,7 +72,9 @@ docker compose logs -f paper-tracker
 
 默认只绑定到服务器的 `127.0.0.1:8000`。建议通过 Nginx 或 Caddy 反向代理并启用 HTTPS 后再远程访问。若确实需要直接暴露端口，请修改 compose 的端口映射，并确保防火墙和 HTTPS 访问策略合适。
 
-浏览器打开 `http://127.0.0.1:8000`，使用 `APP_USERNAME` / `APP_PASSWORD` 登录。
+浏览器打开 `http://127.0.0.1:8000`，使用 `APP_USERNAME` / `APP_PASSWORD` 登录管理员控制台。
+
+普通用户可直接访问 `https://你的域名/library` 浏览论文库，无需登录。通知中的论文详情链接使用 `PUBLIC_BASE_URL` 生成，因此请将其设置为公网用户实际访问的 HTTPS 地址；反向代理也需要将 `/library` 和 `/api/public/*` 路径转发到本服务。
 
 ### 3. 数据持久化和备份
 
@@ -109,6 +112,17 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 - 历史补跑分析结果写入论文库，标记来源为 backfill。
 - **历史补跑永远不会创建 outbox，也不会调用 Webhook。**
 - 重复提交同一时间范围不会重复分析已经分析过的论文。
+
+## Webhook 消息格式
+
+`WEBHOOK_FORMAT` 支持四种值：
+
+- `generic`：发送通用 JSON，保留标题、简要正文和论文列表；若响应 JSON 提供 `errcode`、`code`、`success` 或 `status`，会检查业务层失败标记。通用 Webhook 没有统一的业务响应规范，未提供这些字段时只能以 HTTP 2xx 作为成功依据。
+- `feishu`：飞书自定义机器人文本消息，要求响应 JSON 的 `code=0)。
+- `wecom`：企业微信群机器人 Markdown 消息，要求响应 JSON 的 `errcode=0)。正文按 UTF-8 字节数限制在 3800 字节以内，为平台 4096 字节上限留出余量。
+- `welink`：WeLink 群机器人文本消息，要求响应 JSON 的 `code=0)。
+
+推送正文只保留标题、评分、优先级和简短摘要；完整分析放在公开论文详情页。所有格式的详情链接都由 `PUBLIC_BASE_URL` 加 `/library/papers/{arxiv_id}` 生成。WeLink 群机器人当前按文本消息发送。
 
 ## 推送失败与补发机制
 
