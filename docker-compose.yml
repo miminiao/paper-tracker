@@ -1,0 +1,21 @@
+services:
+  paper-tracker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: paper-tracker:local
+    container_name: paper-tracker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /data/paper_tracker.db
+    ports:
+      # Bound to localhost; place Nginx/Caddy in front for remote HTTPS access.
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - paper-tracker-data:/data
+    stop_grace_period: 30s
+
+volumes:
+  paper-tracker-data:

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>论文详情 · Paper Tracker</title><link rel="stylesheet" href="/static/app.css"></head>
+<body>
+  <header class="topbar compact"><div><div class="eyebrow">RESEARCH INTELLIGENCE</div><h1>Paper Tracker</h1><p>论文详情</p></div><a class="button secondary" href="/">返回论文库</a></header>
+  <main class="container detail-container">
+    <div id="detailLoading" class="panel empty">正在加载论文详情…</div>
+    <article id="paperDetail" class="detail-layout" hidden>
+      <section class="panel"><div class="detail-top"><span id="priorityBadge" class="pill neutral"></span><span id="scoreBadge" class="score"></span><span id="publishedDate" class="muted"></span></div><h2 id="paperTitle" class="paper-title"></h2><div id="paperAuthors" class="muted"></div><div id="paperCategories" class="tag-row"></div><div class="link-row"><a id="arxivLink" class="button primary" target="_blank" rel="noopener">打开 arXiv</a><a id="pdfLink" class="button secondary" target="_blank" rel="noopener">下载 PDF</a></div></section>
+      <section class="panel"><div class="eyebrow">ABSTRACT</div><h3>论文摘要</h3><p id="paperAbstract" class="abstract"></p></section>
+      <section class="panel"><div class="eyebrow">AI ANALYSIS</div><h3>AI 研究分析</h3><div class="analysis-grid">
+        <div><label>核心内容</label><p id="summary"></p></div><div><label>技术贡献</label><p id="contribution"></p></div>
+        <div><label>对 CAD 产品的启示</label><p id="implication"></p></div><div><label>工程成熟度判断</label><p id="readiness"></p></div>
+        <div><label>推送原因</label><p id="reason"></p></div><div><label>建议跟进</label><p id="followup"></p></div>
+      </div><div class="detail-meta"><span>分析模型：<strong id="model"></strong></span><span>分析时间：<strong id="analyzedAt"></strong></span><span>来源：<strong id="analysisSource"></strong></span></div></section>
+      <section class="panel"><div class="eyebrow">DELIVERY HISTORY</div><h3>推送记录</h3><div id="paperDeliveries" class="record-list"></div></section>
+    </article>
+  </main>
+  <script>window.PAPER_ID = {{ arxiv_id | tojson }};</script><script src="/static/paper.js" defer></script>
+</body></html>

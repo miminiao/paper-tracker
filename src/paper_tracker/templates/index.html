@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Tracker · CAD + AI 情报</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><div class="eyebrow">RESEARCH INTELLIGENCE</div><h1>Paper Tracker</h1><p>CAD + AI 研究情报中心</p></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="timezoneLabel">加载中…</span></div>
+  </header>
+  <main class="container">
+    <section class="stats-grid" id="stats">
+      <article class="stat"><span>论文收录</span><strong id="statPapers">—</strong></article>
+      <article class="stat"><span>已完成分析</span><strong id="statAnalyzed">—</strong></article>
+      <article class="stat"><span>达到推送阈值</span><strong id="statQualified">—</strong></article>
+      <article class="stat"><span>待推送队列</span><strong id="statPending">—</strong></article>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><div><div class="eyebrow">AUTOMATION CONTROL</div><h2>自动任务开关</h2></div><span class="muted" id="scheduleLabel"></span></div>
+      <div class="switch-grid">
+        <label class="switch-card"><span class="switch-copy"><strong>每日自动分析</strong><small>定时从 arXiv 采集论文并调用 DeepSeek 分析；关闭后不再新增每日分析任务。</small></span><input id="analysisToggle" type="checkbox" class="switch"></label>
+        <label class="switch-card"><span class="switch-copy"><strong>每日自动推送</strong><small>控制 outbox 发送。关闭时新日报和失败任务继续留在本地队列，重新开启后自动补发。</small></span><input id="pushToggle" type="checkbox" class="switch"></label>
+      </div>
+      <p class="hint">两个开关互相独立。关闭推送不会停止分析；历史回填始终不会触发推送。</p>
+      <div id="settingsFeedback" class="feedback" aria-live="polite"></div>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><div><div class="eyebrow">HISTORICAL BACKFILL</div><h2>手动补跑历史论文</h2></div><span class="pill neutral">只入库，不推送</span></div>
+      <p class="muted">选择 arXiv 提交日期范围。系统会检索符合 CAD + AI 主题的论文，只分析数据库中尚未分析的记录，已分析论文自动跳过。</p>
+      <form id="backfillForm" class="backfill-form">
+        <label>开始日期<input id="backfillStart" type="date" required></label>
+        <label>结束日期<input id="backfillEnd" type="date" required></label>
+        <button class="button primary" type="submit" id="backfillButton">加入补跑队列</button>
+      </form>
+      <div id="backfillFeedback" class="feedback" aria-live="polite"></div>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><div><div class="eyebrow">PAPER LIBRARY</div><h2>论文库</h2></div><span class="muted" id="paperCount"></span></div>
+      <div class="filters">
+        <input id="searchInput" type="search" placeholder="搜索标题、摘要或 arXiv ID">
+        <select id="priorityFilter"><option value="">全部优先级</option><option>P0</option><option>P1</option><option>P2</option><option>不推送</option></select>
+        <input id="fromFilter" type="date" aria-label="开始日期">
+        <input id="toFilter" type="date" aria-label="结束日期">
+        <button class="button secondary" id="filterButton">筛选</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>分析状态</th></tr></thead><tbody id="paperRows"><tr><td colspan="5" class="empty">正在加载论文…</td></tr></tbody></table></div>
+      <div class="pager"><button class="button secondary" id="prevPage">上一页</button><span id="pageLabel">—</span><button class="button secondary" id="nextPage">下一页</button></div>
+    </section>
+    <section class="two-col">
+      <section class="panel"><div class="section-heading"><div><div class="eyebrow">BACKGROUND TASKS</div><h2>任务记录</h2></div><button class="button text-button" id="refreshButton">刷新</button></div><div id="jobList" class="record-list"><div class="empty">正在加载…</div></div></section>
+      <section class="panel"><div class="section-heading"><div><div class="eyebrow">DELIVERY OUTBOX</div><h2>推送队列</h2></div></div><div id="deliveryList" class="record-list"><div class="empty">正在加载…</div></div></section>
+    </section>
+    <footer>数据保存在服务器本地 SQLite。建议定期备份 Docker 数据卷。</footer>
+  </main>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
