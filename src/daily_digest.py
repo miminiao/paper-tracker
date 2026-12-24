@@ -121,12 +121,17 @@ def analyze(papers):
     key = os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Set OPENAI_API_KEY in repository secrets")
-    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1-mini"
+    model = (
+        os.getenv("OPENAI_API_MODEL", "").strip()
+        or os.getenv("OPENAI_MODEL", "").strip()
+        or "deepseek-chat"
+    )
+    base_url = os.getenv("OPENAI_API_BASE_URL", "").strip() or None
     max_papers = env_int("MAX_LLM_PAPERS", 32)
     batch_size = env_int("LLM_BATCH_SIZE", 8)
     min_score = env_int("MIN_RELEVANCE_SCORE", 5, minimum=0)
     ranked = sorted(papers, key=lambda p: (heuristic(p), p["published"]), reverse=True)[:max_papers]
-    client = OpenAI(api_key=key, timeout=120, max_retries=2)
+    client = OpenAI(api_key=key, base_url=base_url, timeout=120, max_retries=2)
     results, completed = [], set()
     source = {p["arxiv_id"]: p for p in ranked}
     for offset in range(0, len(ranked), batch_size):
