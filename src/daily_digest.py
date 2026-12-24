@@ -28,7 +28,8 @@ SYSTEM = """你是工业级三维 CAD 软件公司的技术情报分析员。评
 对每篇输入都返回结果，arxiv_id 要与输入完全一致。只返回 JSON：{"papers":[{"arxiv_id":"...","relevance_score":0,"topic_tags":["中文标签"],"one_line_summary":"...","technical_contribution":"...","cad_product_implication":"...","engineering_readiness":"...","follow_up":"...","reason":"..."}]}"""
 
 def env_int(key, default):
-    value = int(os.getenv(key, str(default)))
+    raw = os.getenv(key, "").strip()
+    value = int(raw) if raw else default
     if value < 1:
         raise ValueError(key + " must be >= 1")
     return value
@@ -120,10 +121,10 @@ def analyze(papers):
     key = os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Set OPENAI_API_KEY in repository secrets")
-    model = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
+    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1-mini"
     max_papers = env_int("MAX_LLM_PAPERS", 32)
     batch_size = env_int("LLM_BATCH_SIZE", 8)
-    min_score = int(os.getenv("MIN_RELEVANCE_SCORE", "5"))
+    min_score = env_int("MIN_RELEVANCE_SCORE", 5, minimum=0)
     ranked = sorted(papers, key=lambda p: (heuristic(p), p["published"]), reverse=True)[:max_papers]
     client = OpenAI(api_key=key, timeout=120, max_retries=2)
     results, completed = [], set()
@@ -191,7 +192,7 @@ def send(text, items):
     url = os.getenv("WEBHOOK_URL", "").strip()
     if not url:
         raise RuntimeError("Set WEBHOOK_URL in repository secrets")
-    fmt = os.getenv("WEBHOOK_FORMAT", "generic").lower()
+    fmt = os.getenv("WEBHOOK_FORMAT", "").strip().lower() or "generic"
     if fmt == "slack":
         payload = {"text": text[:12000]}
     elif fmt == "feishu":
