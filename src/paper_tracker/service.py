@@ -127,6 +127,7 @@ def run_analysis_job(job: dict[str, Any]) -> str:
         paper_ids,
         min_score=_min_score(),
         analyzed_since=cursor_before,
+        analysis_source="daily",
     )
     period = _local_date(end)
     if qualified:
