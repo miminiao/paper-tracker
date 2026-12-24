@@ -142,7 +142,7 @@ class BackfillRequest(BaseModel):
 
 
 def _validate_paper_filters(priority: str, start_date: str, end_date: str) -> None:
-    allowed_priorities = {"", "P0", "P1", "P2", "不推送"}
+    allowed_priorities = {"", "P0", "P1", "P2", "不推送", "待分析"}
     if priority not in allowed_priorities:
         raise HTTPException(status_code=400, detail="Invalid priority")
     for value in (start_date, end_date):
