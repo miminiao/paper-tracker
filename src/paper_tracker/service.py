@@ -70,6 +70,7 @@ def _make_delivery_payload(items: list[dict[str, Any]], period: str) -> dict[str
         "papers": [{
             "arxiv_id": item["arxiv_id"],
             "title": item["title"],
+            "published": item.get("published", ""),
             "abstract": item["abstract"],
             "url": item["url"],
             "pdf_url": item["pdf_url"],
