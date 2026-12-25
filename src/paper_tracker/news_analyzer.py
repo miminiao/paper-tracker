@@ -141,7 +141,7 @@ def generate_daily_digest(date_key: str) -> str:
         temperature=0.2,
         max_tokens=6000,
         response_format={"type": "json_object"},
-        extra_body={"thinking": {"type": "disabled"}},
+        **analyzer.thinking_request_options(),
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": "请对以下新闻进行语义聚类，并生成每日趋势简报。所有 article_ids 必须来自输入：\n" + json.dumps(compact, ensure_ascii=False)},
