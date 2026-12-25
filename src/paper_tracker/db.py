@@ -395,12 +395,13 @@ def save_news_digest(
 ) -> None:
     stamp = now_iso()
     clusters = digest.get("clusters") if isinstance(digest.get("clusters"), list) else []
-    article_ids = []
+    current_article_ids: set[int] = set()
     for value in digest.get("article_ids") or []:
         try:
-            article_ids.append(int(value))
+            current_article_ids.add(int(value))
         except (TypeError, ValueError):
             continue
+    previous_article_ids: set[int] = set()
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         previous = conn.execute(
@@ -418,15 +419,15 @@ def save_news_digest(
                         continue
                     for raw_id in value.get("article_ids") or []:
                         try:
-                            article_ids.append(int(raw_id))
+                            previous_article_ids.add(int(raw_id))
                         except (TypeError, ValueError):
                             continue
-        article_ids = sorted(set(article_ids))
-        if article_ids:
-            placeholders = ",".join("?" for _ in article_ids)
+        article_ids_to_clear = sorted(current_article_ids | previous_article_ids)
+        if article_ids_to_clear:
+            placeholders = ",".join("?" for _ in article_ids_to_clear)
             conn.execute(
                 f"UPDATE news_items SET ai_cluster_id='',ai_cluster_label='',ai_cluster_summary='',ai_analysis_at='' WHERE id IN ({placeholders})",
-                article_ids,
+                article_ids_to_clear,
             )
         conn.execute(
             """INSERT INTO news_digests(
@@ -441,7 +442,7 @@ def save_news_digest(
                  article_count=excluded.article_count,created_at=excluded.created_at""",
             (
                 date_key, str(digest.get("overview") or ""),
-                json.dumps(article_ids, ensure_ascii=False),
+                json.dumps(sorted(current_article_ids), ensure_ascii=False),
                 json.dumps(clusters, ensure_ascii=False),
                 json.dumps(digest.get("signals") or [], ensure_ascii=False),
                 json.dumps(digest.get("watch_items") or [], ensure_ascii=False),
