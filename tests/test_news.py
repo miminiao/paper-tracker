@@ -143,13 +143,14 @@ class NewsFeedTests(unittest.TestCase):
             "raise_for_status": lambda self: None,
             "json": lambda self: {"status": "cache", "items": []},
         })()
-        with patch.object(news.requests, "get", return_value=response):
+        with patch.dict("os.environ", {"NEWSNOW_LATEST": "1"}), patch.object(news.requests, "get", return_value=response) as get:
             items, error = news._fetch_newsnow_source(
                 "baidu", "https://newsnow.example/api/s",
                 news.datetime.now(news.timezone.utc), 35,
             )
         self.assertEqual(items, [])
         self.assertIsNone(error)
+        self.assertTrue(get.call_args.args[0].endswith("?id=baidu&latest"))
 
     def test_newsnow_api_application_errors_are_reported(self):
         response = type("Response", (), {
