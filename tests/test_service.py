@@ -164,6 +164,40 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(validated["code_status"], "found")
         self.assertEqual(validated["code_resources"][0]["url"], "https://github.com/lab/cad-tool")
 
+    def test_historical_resource_backfill_only_updates_resource_fields(self):
+        db.upsert_papers([self.paper()])
+        analyzed, model = self.analyzed([self.paper()])
+        db.save_analysis("2401.00002", analyzed[0], model, "daily")
+        before = db.get_paper("2401.00002")
+        metadata = {**self.paper(), "comment": "Code: https://github.com/lab/cad-agent"}
+        resource_result = {
+            "arxiv_id": "2401.00002",
+            "code_status": "found",
+            "code_resources": [{
+                "name": "CAD agent code",
+                "url": "https://github.com/lab/cad-agent",
+                "evidence": "Code: https://github.com/lab/cad-agent",
+            }],
+            "dataset_status": "not_mentioned",
+            "dataset_resources": [],
+            "resource_check_scope": "arxiv_metadata",
+        }
+        job = {"id": db.create_job("resource_check", {}), "kind": "resource_check", "payload": {}}
+        with (
+            patch.object(service.arxiv_client, "fetch_by_ids", return_value=[metadata]),
+            patch.object(service.analyzer, "analyze_resource_check_batch", return_value=([resource_result], model)),
+        ):
+            message = service.run_resource_check_job(job)
+        after = db.get_paper("2401.00002")
+        self.assertIn("未修改论文评分", message)
+        self.assertEqual(after["score"], before["score"])
+        self.assertEqual(after["one_line_summary"], before["one_line_summary"])
+        self.assertEqual(after["analysis_source"], "daily")
+        self.assertEqual(after["comment"], metadata["comment"])
+        self.assertEqual(after["code_status"], "found")
+        self.assertEqual(after["code_resources"][0]["url"], "https://github.com/lab/cad-agent")
+        self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
+
     def test_generic_detects_wecom_business_error_even_on_http_200(self):
         response = self.mock_response({
             "errcode": 40058,
