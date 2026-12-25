@@ -80,6 +80,8 @@ function renderGraph(query = "") {
     degree.set(edge.target_id,(degree.get(edge.target_id)||0)+1);
   }
   const byDegree = (a,b) => (degree.get(b.id)||0) - (degree.get(a.id)||0) || String(a.name).localeCompare(String(b.name));
+  const paperTotal = nodes.filter(n => n.type === "paper").length;
+  const entityTotal = nodes.filter(n => n.type !== "paper").length;
   const papers = nodes.filter(n => n.type === "paper").sort(byDegree).slice(0,36);
   const entities = nodes.filter(n => n.type !== "paper").sort((a,b) => {
     const order = {topic:0,code:1,dataset:2};
@@ -135,8 +137,8 @@ function renderGraph(query = "") {
   papers.forEach(node=>addNode(node,positions.get(node.id),"left"));
   entities.forEach(node=>addNode(node,positions.get(node.id),"right"));
   $("graphCanvas").replaceChildren(svg);
-  const counts = graphData.counts || {};
-  $("graphCounts").textContent = papers.length+" 篇论文 · "+entities.length+" 个实体 · "+edges.length+" 条关系" + ((papers.length<((counts.papers)||papers.length) || entities.length<((counts.entities)||entities.length)) ? "（仅展示高关联节点）" : "");
+  const trimmed = papers.length < paperTotal || entities.length < entityTotal;
+  $("graphCounts").textContent = papers.length+" 篇论文 / "+paperTotal+" 篇 · "+entities.length+" 个实体 / "+entityTotal+" 个 · "+edges.length+" 条关系" + (trimmed ? "（展示关联度较高的部分节点）" : "");
   if (!nodes.length || !papers.length || !entities.length || !edges.length) {
     const note = document.createElement("div"); note.className="empty";
     note.textContent = !graphData.nodes.length ? "当前没有图谱数据；完成论文分析后会逐步生成主题和资源关联。" : "当前筛选结果没有可呈现的论文—实体关系，请清除筛选或先完成论文分析。";
