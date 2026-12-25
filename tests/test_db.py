@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from paper_tracker import db
@@ -84,7 +85,7 @@ class DatabaseTests(unittest.TestCase):
             "title": "A new generative CAD tool",
             "summary": "First source summary.",
             "url": "https://source-a.example/story",
-            "published_at": "2026-12-25T08:00:00+00:00",
+            "published_at": datetime.now(timezone.utc).isoformat(),
             "category": "CAD 产业动态",
             "relevance_score": 86,
             "source_name": "Source A",
@@ -192,6 +193,24 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(listing["total"], 1)
         self.assertEqual([item["title"] for item in listing["items"]], ["AI agent for parametric CAD"])
         self.assertEqual([item["title"] for item in digest_items], ["AI agent for parametric CAD"])
+    def test_news_storage_and_retention_use_candidate_window(self):
+        now = datetime.now(timezone.utc)
+        def article(key, published_at):
+            return {
+                "title_hash": key, "title": key, "summary": "CAD engineering news",
+                "url": "https://example.org/" + key, "published_at": published_at,
+                "category": "CAD × AI", "relevance_score": 80,
+                "source_name": "Example", "source_feed_url": "https://example.org/feed",
+            }
+        recent = article("recent", (now - timedelta(hours=2)).isoformat())
+        old = article("old", (now - timedelta(hours=40)).isoformat())
+        undated = article("undated", "")
+        stored = db.store_news_items([recent, old, undated])
+        self.assertEqual(stored["inserted"], 1)
+        self.assertEqual(db.list_news()["total"], 1)
+        result = db.prune_news_data(lookback_hours=1)
+        self.assertEqual(result["news_items_deleted"], 1)
+        self.assertEqual(db.list_news()["total"], 0)
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
         item.update({
