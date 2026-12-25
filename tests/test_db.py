@@ -85,7 +85,7 @@ class DatabaseTests(unittest.TestCase):
             "summary": "First source summary.",
             "url": "https://source-a.example/story",
             "published_at": "2026-12-25T08:00:00+00:00",
-            "category": "CAD × AI",
+            "category": "CAD 产业动态",
             "relevance_score": 86,
             "source_name": "Source A",
             "source_feed_url": "https://source-a.example/feed",
@@ -95,6 +95,7 @@ class DatabaseTests(unittest.TestCase):
             "url": "https://source-b.example/story",
             "source_name": "Source B",
             "source_feed_url": "https://source-b.example/feed",
+            "category": "CAD × AI",
             "relevance_score": 90,
         }
         first = db.store_news_items([item_a])
@@ -105,6 +106,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(listing["total"], 1)
         article = listing["items"][0]
         self.assertEqual(article["mention_count"], 2)
+        self.assertEqual(article["category"], "CAD × AI")
         self.assertEqual(set(article["source_names"]), {"Source A", "Source B"})
         self.assertIn("longer summary", article["summary"])
         self.assertGreaterEqual(article["hot_score"], article["relevance_score"])
