@@ -35,7 +35,7 @@ function statusLabel(value) {
   return ({sent:"已发送",pending:"待发送 / 重试中",sending:"发送中",skipped:"已跳过",failed:"失败"})[value] || value;
 }
 async function loadOverview() {
-  const data = await api("/api/overview");
+  const data = await api("/admin/api/overview");
   const c = data.counts;
   $("statPapers").textContent = c.papers.toLocaleString();
   $("statAnalyzed").textContent = c.analyzed.toLocaleString();
@@ -45,22 +45,6 @@ async function loadOverview() {
   $("pushToggle").checked = data.settings.daily_push_enabled;
   $("timezoneLabel").textContent = "调度时区：" + data.timezone;
   $("scheduleLabel").textContent = "每日 " + data.analysis_schedule + " · " + data.timezone;
-}
-function resourceCell(status, resources) {
-  const labels = {
-    found:"已发现", mentioned_no_link:"有提及", not_mentioned:"未提及",
-    uncertain:"不确定", not_checked:"未检测"
-  };
-  const cls = status === "found" ? "sent" : status === "mentioned_no_link" ? "pending" : "neutral";
-  const items = (resources || []).filter(r => r && typeof r === "object");
-  const links = items.filter(r => /^https?:\/\//i.test(r.url || "")).slice(0,2);
-  if (links.length) {
-    return '<span class="pill '+cls+'">'+esc(labels[status] || "已发现")+'</span> '
-      + links.map(r => '<a class="resource-table-link" href="'+esc(r.url)+'" target="_blank" rel="noopener">'+esc(r.name || "链接")+'</a>').join(" ");
-  }
-  const mentions = items.map(r => esc(r.name || "")).filter(Boolean).slice(0,2);
-  return '<span class="pill '+cls+'">'+esc(labels[status] || "不确定")+'</span>'
-    +(mentions.length ? '<small class="resource-table-name">'+mentions.join("、")+'</small>' : "");
 }
 async function loadPapers() {
   const params = new URLSearchParams({
@@ -74,17 +58,16 @@ async function loadPapers() {
   $("prevPage").disabled = currentPage <= 1;
   $("nextPage").disabled = currentPage >= currentPages;
   if (!data.items.length) {
-    $("paperRows").innerHTML = '<tr><td colspan="7" class="empty">没有找到论文。可以调整筛选条件，或先运行历史补跑。</td></tr>';
+    $("paperRows").innerHTML = '<tr><td colspan="5" class="empty">没有找到论文。可以调整筛选条件，或先运行历史补跑。</td></tr>';
     return;
   }
   $("paperRows").innerHTML = data.items.map(p => {
     const subtitle = p.one_line_summary || p.abstract || "";
     const analysis = p.analyzed_at ? '<span class="pill sent">已分析</span>' : '<span class="pill pending">待分析</span>';
-    return '<tr><td><a class="paper-title-link" href="/papers/'+encodeURIComponent(p.arxiv_id)+'">'+esc(p.title)+'</a><div class="paper-subtitle">'+esc(subtitle)+'</div></td>'
+    return '<tr><td><a class="paper-title-link" href="/admin/papers/'+encodeURIComponent(p.arxiv_id)+'">'+esc(p.title)+'</a><div class="paper-subtitle">'+esc(subtitle)+'</div></td>'
       + '<td>'+esc((p.published||"").slice(0,10))+'</td><td>'+(p.score == null ? "—" : esc(p.score+"/10"))+'</td>'
       + '<td>'+priorityPill(p.priority)+'</td><td>'+analysis+'</td>'
-      + '<td>'+resourceCell(p.code_status,p.code_resources)+'</td>'
-      + '<td>'+resourceCell(p.dataset_status,p.dataset_resources)+'</td></tr>';
+      + '</tr>';
   }).join("");
 }
 function renderJobRecords(items, emptyLabel) {
