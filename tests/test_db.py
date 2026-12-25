@@ -92,6 +92,18 @@ class DatabaseTests(unittest.TestCase):
         db.save_analysis("2401.00001", self.sample_analysis(), "test-model", "backfill")
         self.assertEqual(db.list_papers(priority="待分析")["total"], 0)
 
+    def test_manual_job_guard_prevents_duplicate_pending_or_running_jobs(self):
+        first = db.create_job_if_not_active("manual_fetch", {})
+        self.assertIsNotNone(first)
+        self.assertIsNone(db.create_job_if_not_active("manual_fetch", {}))
+        job = db.claim_job()
+        self.assertEqual(job["id"], first)
+        self.assertIsNone(db.create_job_if_not_active("manual_fetch", {}))
+        db.finish_job(first, "done")
+        second = db.create_job_if_not_active("manual_fetch", {})
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first, second)
+
     def test_jobs_deduplicate_by_key(self):
         one = db.create_job("daily_analysis", {}, "daily:2024-01-01")
         two = db.create_job("daily_analysis", {}, "daily:2024-01-01")
