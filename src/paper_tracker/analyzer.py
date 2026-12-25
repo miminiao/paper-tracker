@@ -45,9 +45,15 @@ def configured_llm_provider() -> str:
     base_url = os.getenv("OPENAI_API_BASE_URL", "").strip()
     model = os.getenv("OPENAI_API_MODEL", "").strip().lower()
     hostname = (urlparse(base_url).hostname or "").lower() if base_url else ""
-    if "dashscope" in hostname or model.startswith("qwen"):
+    # A recognized endpoint is authoritative; only fall back to the model ID
+    # when using a custom/proxied endpoint.
+    if "dashscope" in hostname:
         return "qwen"
-    if "deepseek" in hostname or model.startswith("deepseek"):
+    if "deepseek" in hostname:
+        return "deepseek"
+    if model.startswith("qwen"):
+        return "qwen"
+    if model.startswith("deepseek"):
         return "deepseek"
     return "openai-compatible"
 
