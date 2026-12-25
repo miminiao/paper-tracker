@@ -51,7 +51,7 @@ async function loadPapers() {
     page:String(currentPage),page_size:"25",q:$("searchInput").value,
     priority:$("priorityFilter").value,start_date:$("fromFilter").value,end_date:$("toFilter").value
   });
-  const data = await api("/api/papers?"+params.toString());
+  const data = await api("/admin/api/papers?"+params.toString());
   currentPages = Math.max(data.pages,1);
   $("paperCount").textContent = data.total.toLocaleString() + " 篇";
   $("pageLabel").textContent = data.page + " / " + currentPages;
@@ -88,13 +88,13 @@ function renderJobRecords(items, emptyLabel) {
   }).join("");
 }
 async function loadJobs() {
-  const data = await api("/api/jobs?limit=60");
+  const data = await api("/admin/api/jobs?limit=60");
   const kinds = new Set(["daily_analysis","manual_collect_analyze","backfill"]);
   $("jobList").innerHTML = renderJobRecords(
     data.items.filter(j => kinds.has(j.kind)), "暂无分析任务记录"
   );
   document.querySelectorAll("[data-retry-job]").forEach(button => button.addEventListener("click", async () => {
-    try { await api("/api/jobs/"+button.dataset.retryJob+"/retry",{method:"POST"}); await loadJobs(); }
+    try { await api("/admin/api/jobs/"+button.dataset.retryJob+"/retry",{method:"POST"}); await loadJobs(); }
     catch(e) { alert(e.message); }
   }));
 }
@@ -103,7 +103,7 @@ function maskedWebhookUrl(value) {
   catch (e) { return "已配置"; }
 }
 async function loadWebhooks() {
-  const data = await api("/api/webhooks");
+  const data = await api("/admin/api/webhooks");
   webhookCache = data.items || [];
   if (!webhookCache.length) {
     $("webhookList").innerHTML = '<div class="empty">还没有 Webhook。添加一个或多个推送目标后，新的日报会按各自的格式发送。</div>';
@@ -123,7 +123,7 @@ async function loadWebhooks() {
     if (!item) return;
     input.disabled = true;
     try {
-      await api("/api/webhooks/"+item.id,{method:"PUT",body:JSON.stringify({...item,enabled:input.checked})});
+      await api("/admin/api/webhooks/"+item.id,{method:"PUT",body:JSON.stringify({...item,enabled:input.checked})});
       $("webhookFormFeedback").textContent = "Webhook「"+item.name+"」"+(input.checked?"已启用":"已停用");
       await Promise.all([loadWebhooks(),loadWebhookLogs()]);
     } catch(e) {
@@ -148,7 +148,7 @@ async function loadWebhooks() {
     if (!item || !confirm("确定删除 Webhook「"+item.name+"」吗？未发送的该目标任务将标记为已跳过。")) return;
     button.disabled = true;
     try {
-      await api("/api/webhooks/"+item.id,{method:"DELETE"});
+      await api("/admin/api/webhooks/"+item.id,{method:"DELETE"});
       $("webhookFormFeedback").textContent = "已删除 Webhook「"+item.name+"」";
       resetWebhookForm();
       await Promise.all([loadWebhooks(),loadWebhookLogs(),loadOverview()]);
@@ -162,7 +162,7 @@ async function loadWebhooks() {
     const original = button.textContent;
     button.textContent = "提交中…";
     try {
-      const result = await api("/api/webhooks/"+item.id+"/push",{method:"POST"});
+      const result = await api("/admin/api/webhooks/"+item.id+"/push",{method:"POST"});
       $("pushSettingsFeedback").textContent = "任务 #"+result.job_id+" 已加入队列。"+result.message;
       await Promise.all([loadJobs(),loadWebhookLogs()]);
     } catch(e) { $("pushSettingsFeedback").textContent = "提交失败："+e.message; }
@@ -170,7 +170,7 @@ async function loadWebhooks() {
   }));
 }
 async function loadWebhookLogs() {
-  const data = await api("/api/webhook-deliveries?limit=50");
+  const data = await api("/admin/api/webhook-deliveries?limit=50");
   if (!data.items.length) {
     $("deliveryList").innerHTML = '<div class="empty">暂无推送日志。新日报会在生成后为每个已启用 Webhook 建立独立发送记录。</div>';
     return;
@@ -185,7 +185,7 @@ async function loadWebhookLogs() {
   }).join("");
   document.querySelectorAll("[data-retry-webhook-delivery]").forEach(button => button.addEventListener("click", async () => {
     button.disabled = true;
-    try { await api("/api/webhook-deliveries/"+button.dataset.retryWebhookDelivery+"/retry",{method:"POST"}); await loadWebhookLogs(); }
+    try { await api("/admin/api/webhook-deliveries/"+button.dataset.retryWebhookDelivery+"/retry",{method:"POST"}); await loadWebhookLogs(); }
     catch(e) { alert(e.message); }
     finally { button.disabled = false; }
   }));
@@ -197,7 +197,7 @@ async function refreshAll() {
 async function updateSwitch(key, checked, input, feedbackId) {
   input.disabled = true;
   try {
-    const result = await api("/api/settings",{method:"PUT",body:JSON.stringify({[key]:checked})});
+    const result = await api("/admin/api/settings",{method:"PUT",body:JSON.stringify({[key]:checked})});
     $(feedbackId).textContent = "设置已保存";
     input.checked = result[key];
   } catch(e) {
@@ -221,7 +221,7 @@ async function triggerManualAction(kind, buttonId, feedbackId) {
   button.textContent = "提交中…";
   feedback.textContent = "";
   try {
-    const result = await api("/api/actions/"+kind, {method:"POST"});
+    const result = await api("/admin/api/actions/"+kind, {method:"POST"});
     feedback.textContent = "任务 #"+result.job_id+" 已加入队列。"+result.message;
     await Promise.all([loadJobs(),loadOverview(),loadWebhookLogs()]);
   } catch(e) {
@@ -254,7 +254,7 @@ $("webhookForm").addEventListener("submit", async e => {
   };
   const id = $("webhookId").value;
   try {
-    const item = await api(id?"/api/webhooks/"+id:"/api/webhooks",{
+    const item = await api(id?"/admin/api/webhooks/"+id:"/admin/api/webhooks",{
       method:id?"PUT":"POST",body:JSON.stringify(payload)
     });
     $("webhookFormFeedback").textContent = "Webhook「"+item.name+"」已保存。";
@@ -267,7 +267,7 @@ $("backfillForm").addEventListener("submit", async e => {
   e.preventDefault();
   const button=$("backfillButton");button.disabled=true;button.textContent="加入中…";
   try {
-    const result=await api("/api/backfills",{method:"POST",body:JSON.stringify({start_date:$("backfillStart").value,end_date:$("backfillEnd").value})});
+    const result=await api("/admin/api/backfills",{method:"POST",body:JSON.stringify({start_date:$("backfillStart").value,end_date:$("backfillEnd").value})});
     $("backfillFeedback").textContent="已创建任务 #"+result.job_id+"。"+result.message;
     await loadJobs();
   } catch(err) {$("backfillFeedback").textContent="提交失败："+err.message;}
