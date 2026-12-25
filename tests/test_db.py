@@ -285,6 +285,27 @@ class DatabaseTests(unittest.TestCase):
             status = conn.execute("SELECT status FROM deliveries WHERE id=?", (delivery_id,)).fetchone()["status"]
         self.assertEqual(status, "sent")
 
+    def test_manual_expedite_only_changes_selected_webhook_retry_time(self):
+        primary = db.save_webhook("主群", "https://example.test/primary", "generic", True)
+        secondary = db.save_webhook("备用群", "https://example.test/secondary", "generic", True)
+        db.create_delivery(
+            "daily:expedite-test", {"title": "daily", "papers": []}, ["2401.00001"]
+        )
+        first = db.claim_delivery_target(primary["id"])
+        db.mark_delivery_target_failed(first["target_id"], first["attempts"], "temporary")
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE webhook_deliveries SET next_attempt_at='2999-01-01T00:00:00+00:00' WHERE webhook_id=?",
+                (secondary["id"],),
+            )
+        before = next(
+            item for item in db.list_webhook_deliveries() if item["webhook_id"] == secondary["id"]
+        )["next_attempt_at"]
+        self.assertEqual(db.expedite_pending_webhook_deliveries(primary["id"]), 1)
+        logs = {item["webhook_id"]: item for item in db.list_webhook_deliveries()}
+        self.assertLessEqual(logs[primary["id"]]["next_attempt_at"], db.now_iso())
+        self.assertEqual(logs[secondary["id"]]["next_attempt_at"], before)
+
     def test_disabled_webhook_does_not_receive_new_delivery_until_enabled(self):
         webhook = db.save_webhook("备用群", "https://example.test/backup", "generic", False)
         delivery_id = db.create_delivery(
