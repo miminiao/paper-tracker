@@ -454,8 +454,9 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
         lookback_days = max(1, min(365, int(os.getenv("NEWS_LOOKBACK_DAYS", "30"))))
         max_per_feed = max(1, min(200, int(os.getenv("NEWS_MAX_PER_FEED", "60"))))
         newsnow_max = max(1, min(100, int(os.getenv("NEWSNOW_MAX_PER_SOURCE", "35"))))
+        newsnow_interval = max(0.5, min(30.0, float(os.getenv("NEWSNOW_REQUEST_INTERVAL_SECONDS", "2"))))
     except ValueError as exc:
-        raise ValueError("NEWS_LOOKBACK_DAYS, NEWS_MAX_PER_FEED, and NEWSNOW_MAX_PER_SOURCE must be integers") from exc
+        raise ValueError("NEWS_LOOKBACK_DAYS, NEWS_MAX_PER_FEED, NEWSNOW_MAX_PER_SOURCE, and NEWSNOW_REQUEST_INTERVAL_SECONDS must be numeric") from exc
 
     feeds = configured_feeds()
     html_sources = configured_html_sources()
@@ -482,16 +483,14 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
     newsnow_url = os.getenv("NEWSNOW_API_URL", "https://newsnow.busiyi.world/api/s").strip()
     newsnow_ids = _newsnow_source_ids() if newsnow_enabled and newsnow_url else []
     if newsnow_ids:
-        with ThreadPoolExecutor(max_workers=min(4, len(newsnow_ids))) as executor:
-            futures = [
-                executor.submit(_fetch_newsnow_source, source_id, newsnow_url, cutoff, newsnow_max)
-                for source_id in newsnow_ids
-            ]
-            for future in as_completed(futures):
-                items, error = future.result()
-                all_items.extend(items)
-                if error:
-                    failures.append(error)
+        # NewsNow is a shared public service; poll sequentially to avoid burst traffic.
+        for index, source_id in enumerate(newsnow_ids):
+            items, error = _fetch_newsnow_source(source_id, newsnow_url, cutoff, newsnow_max)
+            all_items.extend(items)
+            if error:
+                failures.append(error)
+            if index + 1 < len(newsnow_ids):
+                time.sleep(newsnow_interval)
 
     attempted = len(feeds) + len(html_sources) + len(newsnow_ids)
     successes = attempted - len(failures)
