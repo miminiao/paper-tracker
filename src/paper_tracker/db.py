@@ -391,8 +391,20 @@ def save_news_digest(
 ) -> None:
     stamp = now_iso()
     clusters = digest.get("clusters") if isinstance(digest.get("clusters"), list) else []
+    article_ids = []
+    for value in digest.get("article_ids") or []:
+        try:
+            article_ids.append(int(value))
+        except (TypeError, ValueError):
+            continue
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        if article_ids:
+            placeholders = ",".join("?" for _ in article_ids)
+            conn.execute(
+                f"UPDATE news_items SET ai_cluster_id='',ai_cluster_label='',ai_cluster_summary='',ai_analysis_at='' WHERE id IN ({placeholders})",
+                article_ids,
+            )
         conn.execute(
             """INSERT INTO news_digests(
                  date_key,overview,clusters_json,signals_json,watch_items_json,
@@ -712,11 +724,11 @@ def save_analysis(arxiv_id: str, item: dict[str, Any], model: str, source: str) 
                 str(item.get("engineering_readiness", "摘要未说明")),
                 str(item.get("follow_up", "")),
                 str(item.get("reason", "")),
-                str(item.get("code_status", "uncertain")),
+                str(item.get("code_status", "not_checked")),
                 json.dumps(item.get("code_resources", []), ensure_ascii=False),
-                str(item.get("dataset_status", "uncertain")),
+                str(item.get("dataset_status", "not_checked")),
                 json.dumps(item.get("dataset_resources", []), ensure_ascii=False),
-                str(item.get("resource_check_scope", "arxiv_metadata")),
+                str(item.get("resource_check_scope", "not_checked")),
                 model, source, now_iso(),
             ),
         )
