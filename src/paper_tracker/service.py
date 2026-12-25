@@ -30,6 +30,14 @@ def _local_date(dt: datetime | None = None) -> str:
     return (dt or _utc_now()).astimezone(zone).date().isoformat()
 
 
+def daily_fetch_days() -> int:
+    raw = os.getenv("DAILY_FETCH_DAYS", "2").strip() or "2"
+    value = int(raw)
+    if value < 1 or value > 365:
+        raise ValueError("DAILY_FETCH_DAYS must be between 1 and 365")
+    return value
+
+
 def _min_score() -> int:
     raw = os.getenv("MIN_RELEVANCE_SCORE", "5").strip() or "5"
     value = int(raw)
@@ -283,7 +291,7 @@ def send_webhook(delivery: dict[str, Any]) -> None:
 def run_fetch_job(job: dict[str, Any]) -> str:
     """Fetch recent CAD+AI papers into SQLite without invoking the LLM."""
     end = _utc_now()
-    start = end - timedelta(days=7)
+    start = end - timedelta(days=daily_fetch_days())
     job_id = int(job["id"])
     db.update_job_progress(job_id, 0, 0, f"抓取区间：{start.isoformat()[:10]} 至 {end.isoformat()[:10]}")
 
@@ -293,6 +301,16 @@ def run_fetch_job(job: dict[str, Any]) -> str:
     fetched = arxiv_client.fetch_range(start, end, progress=search_progress)
     db.upsert_papers(fetched)
     return f"立即抓取完成：检索到 {len(fetched)} 篇候选论文，已更新论文库；本次未调用 AI 分析。"
+
+
+def run_manual_push_job(job: dict[str, Any]) -> str:
+    """Immediately drain due outbox items, even if scheduled pushing is paused."""
+    sent = 0
+    for _ in range(100):
+        if not deliver_one(force=True):
+            break
+        sent += 1
+    return f"立即推送完成：本次成功发送 {sent} 条；若仍有待推送消息，请检查失败原因或下次重试时间。"
 
 
 def run_pending_analysis_job(job: dict[str, Any]) -> str:
@@ -356,9 +374,9 @@ def run_analysis_job(job: dict[str, Any]) -> str:
         cursor_before = db.get_setting("analysis_cursor", "").strip() or None
         end = _utc_now()
         if cursor_before:
-            start = _parse_cursor(cursor_before) - timedelta(days=2)
+            start = _parse_cursor(cursor_before) - timedelta(days=daily_fetch_days())
         else:
-            start = end - timedelta(days=2)
+            start = end - timedelta(days=daily_fetch_days())
 
     start_label = start.isoformat()
     end_label = end.isoformat()
@@ -412,8 +430,8 @@ def run_analysis_job(job: dict[str, Any]) -> str:
     return f"每日分析完成：检索 {len(fetched)} 篇候选，新分析 {analyzed_count} 篇，达到推送阈值 {len(qualified)} 篇。"
 
 
-def deliver_one() -> bool:
-    if not db.get_settings()["daily_push_enabled"]:
+def deliver_one(force: bool = False) -> bool:
+    if not force and not db.get_settings()["daily_push_enabled"]:
         return False
     delivery = db.claim_delivery()
     if not delivery:
