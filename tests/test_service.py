@@ -262,6 +262,28 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         self.assertEqual(logs[0]["status"], "sent")
 
+    def test_generic_payload_includes_code_and_dataset_resources(self):
+        payload = self.delivery()["payload"]
+        payload["papers"][0].update({
+            "code_status": "found",
+            "code_resources": [{"name": "Official code", "url": "https://github.com/lab/cad-agent"}],
+            "dataset_status": "mentioned_no_link",
+            "dataset_resources": [{"name": "CAD benchmark", "url": ""}],
+        })
+        response = self.mock_response({"success": True})
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch(
+            "requests.post", return_value=response
+        ) as post:
+            service.send_webhook(
+                {"period_key": "daily:resources", "payload": payload},
+                {"id": 9, "url": "https://example.test/generic", "format": "generic"},
+            )
+        paper = post.call_args.kwargs["json"]["papers"][0]
+        self.assertEqual(paper["code_status"], "found")
+        self.assertEqual(paper["code_resources"][0]["url"], "https://github.com/lab/cad-agent")
+        self.assertEqual(paper["dataset_status"], "mentioned_no_link")
+        self.assertEqual(paper["dataset_resources"][0]["name"], "CAD benchmark")
+
     def test_supported_formats_reject_unknown_format(self):
         with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}):
             with self.assertRaisesRegex(ValueError, "generic, feishu, wecom, or welink"):
