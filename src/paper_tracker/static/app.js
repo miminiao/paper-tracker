@@ -55,7 +55,7 @@ async function loadJobs() {
   if (!data.items.length) { $("jobList").innerHTML = '<div class="empty">暂无任务记录</div>'; return; }
   $("jobList").innerHTML = data.items.map(j => {
     const pct = j.progress_total ? Math.round(j.progress_current/j.progress_total*100) : 0;
-    const titles = {backfill:"历史补跑",daily_analysis:"每日分析",manual_fetch:"立即抓取",manual_analysis:"立即分析"};
+    const titles = {backfill:"历史补跑",daily_analysis:"每日分析",manual_fetch:"立即抓取",manual_analysis:"立即分析",manual_push:"立即推送"};
     const title = (titles[j.kind] || j.kind) + " #" + j.id;
     const progress = j.progress_total ? " · " + pct + "% (" + j.progress_current + "/" + j.progress_total + ")" : "";
     const error = j.error ? '<small class="error-text">'+esc(j.error)+'</small>' : "";
@@ -125,6 +125,7 @@ async function triggerManualAction(kind, buttonId) {
 }
 $("fetchNowButton").addEventListener("click", () => triggerManualAction("fetch", "fetchNowButton"));
 $("analyzeNowButton").addEventListener("click", () => triggerManualAction("analyze", "analyzeNowButton"));
+$("pushNowButton").addEventListener("click", () => triggerManualAction("push", "pushNowButton"));
 $("backfillForm").addEventListener("submit", async e => {
   e.preventDefault();
   const button=$("backfillButton");button.disabled=true;button.textContent="加入中…";
