@@ -3,14 +3,14 @@ const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&am
 const RESOURCE_STATUS = {found:"发现链接",mentioned_no_link:"论文中提及，但未提供链接",not_mentioned:"论文元信息未提及",uncertain:"无法判断",not_checked:"旧分析未检查"};
 function renderResources(targetId, status, resources) {
   const items = Array.isArray(resources) ? resources.filter(r => r && typeof r === "object") : [];
-  const urls = items.filter(r => /^https?:\\/\\//i.test(String(r.url || "")));
+  const urls = items.filter(r => { const u = String(r.url || "").trim().toLowerCase(); return u.startsWith("https://") || u.startsWith("http://"); });
   const effectiveStatus = status || (urls.length ? "found" : items.length ? "mentioned_no_link" : "not_checked");
   const label = RESOURCE_STATUS[effectiveStatus] || RESOURCE_STATUS.uncertain;
   const cls = effectiveStatus === "found" ? "found" : effectiveStatus === "mentioned_no_link" ? "mentioned" : "";
   const rows = items.map(r => {
     const name = esc(r.name || r.url || "未命名资源");
     const evidence = r.evidence ? '<small>原文线索：' + esc(r.evidence) + '</small>' : "";
-    const url = /^https?:\\/\\//i.test(String(r.url || "")) ? String(r.url) : "";
+    const rawUrl = String(r.url || "").trim(); const lowerUrl = rawUrl.toLowerCase(); const url = lowerUrl.startsWith("https://") || lowerUrl.startsWith("http://") ? rawUrl : "";
     const link = url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + name + '</a>' : name;
     return '<div class="resource-item">' + link + evidence + '</div>';
   }).join("");
