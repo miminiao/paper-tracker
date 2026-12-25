@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 import requests
 
@@ -424,14 +424,17 @@ def _parse_newsnow_items(payload: Any, source_id: str, api_url: str) -> list[dic
 def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_items: int) -> tuple[list[dict[str, Any]], str | None]:
     source_name, _ = _newsnow_source_metadata(source_id)
     try:
-        params = {"id": source_id}
+        separator = "&" if "?" in api_url else "?"
+        request_url = api_url + separator + "id=" + quote(source_id)
         if os.getenv("NEWSNOW_LATEST", "1").strip().lower() not in {"0", "false", "no", "off"}:
-            # Match TrendRadar's latest-data query; sequential polling and a long refresh
-            # interval below keep the shared public API request rate conservative.
-            params["latest"] = ""
+            # Match TrendRadar's bare &latest parameter exactly.
+            request_url += "&latest"
         response = requests.get(
-            api_url, params=params, timeout=12,
-            headers={"User-Agent": "PaperTracker-CAD-AI/1.0 (+NewsNow trend source)","Accept":"application/json"},
+            request_url, timeout=12,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+                "Accept": "application/json, text/plain, */*",
+            },
         )
         response.raise_for_status()
         payload = response.json()
