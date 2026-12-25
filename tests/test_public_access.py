@@ -20,9 +20,13 @@ class PublicLibraryAccessTests(unittest.TestCase):
                 self.assertNotIn(main.require_auth, self.dependency_calls(path))
 
     def test_admin_pages_and_apis_require_basic_auth(self):
-        for path in ("/", "/papers/{arxiv_id}", "/api/settings", "/api/jobs", "/api/deliveries", "/api/actions/collect-analyze", "/api/actions/push", "/api/webhooks", "/api/webhook-deliveries"):
+        for path in ("/admin", "/admin/", "/admin/papers/{arxiv_id}", "/admin/api/settings", "/admin/api/jobs", "/admin/api/deliveries", "/admin/api/actions/collect-analyze", "/admin/api/actions/push", "/admin/api/webhooks", "/admin/api/webhook-deliveries"):
             with self.subTest(path=path):
                 self.assertIn(main.require_auth, self.dependency_calls(path))
+
+    def test_root_route_redirects_to_admin(self):
+        route = self.route("/")
+        self.assertEqual(route.endpoint.__name__, "root_redirect")
 
     def test_public_projection_excludes_operational_fields(self):
         paper = {
