@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from . import db, service
+from . import db, news, service
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -70,6 +70,13 @@ def maybe_enqueue_startup_catchup() -> None:
         enqueue_daily_analysis()
 
 
+def enqueue_news_refresh() -> int | None:
+    enabled = os.getenv("NEWS_ENABLED", "1").strip().lower()
+    if enabled in {"0", "false", "no", "off"}:
+        return None
+    return db.create_job_if_not_active("news_refresh", {})
+
+
 def process_one_job() -> None:
     job = db.claim_job()
     if not job:
@@ -85,6 +92,8 @@ def process_one_job() -> None:
             message = service.run_pending_analysis_job(job)
         elif job["kind"] == "manual_push":
             message = service.run_manual_push_job(job)
+        elif job["kind"] == "news_refresh":
+            message = news.fetch_and_store(job)
         else:
             raise ValueError("Unsupported job kind: " + str(job["kind"]))
         db.finish_job(int(job["id"]), message)
@@ -114,6 +123,7 @@ async def lifespan(app: FastAPI):
     zone = ZoneInfo(timezone_name)
     analysis_hour = int(os.getenv("ANALYSIS_HOUR", "8"))
     analysis_minute = int(os.getenv("ANALYSIS_MINUTE", "0"))
+    news_refresh_hours = max(1, min(168, int(os.getenv("NEWS_REFRESH_HOURS", "4"))))
     scheduler.add_job(
         process_one_job, "interval", seconds=5, id="job-worker",
         max_instances=1, coalesce=True, replace_existing=True,
@@ -127,8 +137,13 @@ async def lifespan(app: FastAPI):
         CronTrigger(hour=analysis_hour, minute=analysis_minute, timezone=zone),
         id="daily-analysis-trigger", max_instances=1, coalesce=True, replace_existing=True,
     )
+    scheduler.add_job(
+        enqueue_news_refresh, "interval", hours=news_refresh_hours,
+        id="news-refresh-trigger", max_instances=1, coalesce=True, replace_existing=True,
+    )
     scheduler.start()
     maybe_enqueue_startup_catchup()
+    enqueue_news_refresh()
     try:
         yield
     finally:
@@ -229,6 +244,21 @@ async def api_public_knowledge_graph(limit: int = Query(160, ge=1, le=300)):
     return db.get_knowledge_graph(limit)
 
 
+@app.get("/news", response_class=HTMLResponse)
+async def public_news_page(request: Request):
+    return templates.TemplateResponse(request=request, name="news.html", context={})
+
+
+@app.get("/api/public/news")
+async def api_public_news(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(30, ge=1, le=100),
+    q: str = Query("", max_length=200),
+    category: str = Query("", max_length=40),
+):
+    return db.list_news(page, page_size, q, category)
+
+
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "service": "paper-tracker"}
@@ -322,6 +352,18 @@ async def api_trigger_collect_analyze():
         "job_id": job_id,
         "status": "pending",
         "message": f"已加入立即抓取并分析队列：先抓取最近 {service.daily_fetch_days()} 天论文，再分析论文库内所有待分析论文；合格结果按每日推送开关处理。",
+    }
+
+
+@admin.post("/api/actions/news-refresh", status_code=202)
+async def api_trigger_news_refresh():
+    job_id = enqueue_news_refresh()
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="资讯刷新任务已在队列中、正在运行或 NEWS_ENABLED 已关闭")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": "已加入热点资讯刷新队列。",
     }
 
 
