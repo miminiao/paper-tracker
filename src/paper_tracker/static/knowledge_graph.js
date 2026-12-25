@@ -1,158 +1,67 @@
 const $ = (id) => document.getElementById(id);
-const NS = "http://www.w3.org/2000/svg";
-let graphData = {nodes:[],edges:[]};
-const RELATIONS = {about_topic:"研究主题",has_code:"关联代码库",uses_dataset:"关联数据集"};
-const TYPE_NAMES = {paper:"论文",topic:"研究主题",code:"代码仓库",dataset:"数据集"};
-
-function svgElement(name, attrs = {}) {
-  const node = document.createElementNS(NS, name);
-  for (const [key,value] of Object.entries(attrs)) node.setAttribute(key, String(value));
-  return node;
+const NS="http://www.w3.org/2000/svg";
+const TYPE_NAMES={paper:"论文",topic:"研究主题",code:"代码仓库",dataset:"数据集"};
+const COLORS={paper:"#3978d4",topic:"#7b8798",code:"#159568",dataset:"#c18a36"};
+const RELATIONS={about_topic:"研究主题",has_code:"关联代码库",uses_dataset:"关联数据集"};
+let data={nodes:[],edges:[]},view={x:0,y:0,scale:1},selected=null,frameId=0;
+const enabled=new Set(Object.keys(TYPE_NAMES));
+const nodeEls=new Map(),edgeEls=[];
+function el(tag,attrs={}){const x=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))x.setAttribute(k,String(v));return x;}
+function makeLink(url,label){const a=document.createElement("a");a.href=url;a.textContent=label;if(/^https?:\/\//i.test(url)){a.target="_blank";a.rel="noopener";}return a;}
+function radius(n){return n.type==="paper"?10:Math.max(8,Math.min(15,8+Math.sqrt(n.degree||1)));}
+function detail(n){
+ selected=n.id;const p=$("graphDetail");p.replaceChildren();const h=document.createElement("strong");h.textContent=n.name||n.id;p.append(h);
+ const t=document.createElement("span");t.textContent=" · "+(TYPE_NAMES[n.type]||n.type);p.append(t);
+ if(n.metadata&&n.metadata.evidence){const e=document.createElement("p");e.textContent="证据："+n.metadata.evidence;p.append(e);}
+ if(n.type==="paper"){const id=n.metadata?.arxiv_id||n.id.replace(/^paper:/,"");p.append(makeLink("/library/papers/"+encodeURIComponent(id),"打开论文详情"));}
+ else if(n.url&&/^https?:\/\//i.test(n.url))p.append(makeLink(n.url,"打开资源链接"));
+ const edges=data.edges.filter(e=>e.source_id===n.id||e.target_id===n.id),title=document.createElement("div");title.className="graph-related-title";title.textContent="直接关联（"+edges.length+"）";p.append(title);
+ const byId=new Map(data.nodes.map(x=>[x.id,x])),ul=document.createElement("ul");ul.className="graph-related-list";
+ for(const e of edges.slice(0,50)){const other=byId.get(e.source_id===n.id?e.target_id:e.source_id);if(!other)continue;const li=document.createElement("li");li.textContent=(RELATIONS[e.relation]||e.relation)+" · "+(TYPE_NAMES[other.type]||other.type)+"："+other.name;ul.append(li);}
+ if(edges.length)p.append(ul);else{const empty=document.createElement("p");empty.textContent="当前节点没有其他关联。";p.append(empty);}
+ for(const g of nodeEls.values())g.classList.toggle("selected",g.dataset.nodeId===selected);
 }
-function shortLabel(value, max = 42) {
-  const text = String(value || "");
-  return text.length > max ? text.slice(0,max-1) + "…" : text;
+function setView(){const g=$("graphViewport");if(g)g.setAttribute("transform","translate("+view.x+" "+view.y+") scale("+view.scale+")");}
+function render(){
+ const q=$("graphSearch").value.trim().toLocaleLowerCase();let nodes=data.nodes.filter(n=>enabled.has(n.type));
+ if(q){const hits=new Set(nodes.filter(n=>(n.name||"").toLocaleLowerCase().includes(q)||(n.id||"").toLocaleLowerCase().includes(q)).map(n=>n.id)),keep=new Set(hits);for(const e of data.edges){if(hits.has(e.source_id))keep.add(e.target_id);if(hits.has(e.target_id))keep.add(e.source_id);}nodes=nodes.filter(n=>keep.has(n.id));}
+ const ids=new Set(nodes.map(n=>n.id)),edges=data.edges.filter(e=>ids.has(e.source_id)&&ids.has(e.target_id));
+ const canvas=$("graphCanvas");canvas.replaceChildren();nodeEls.clear();edgeEls.length=0;
+ if(!nodes.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="没有匹配的节点。可调整搜索词或节点类型筛选。";canvas.append(empty);$("graphCounts").textContent="0 个节点";return;}
+ const W=1400,H=950,svg=el("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"可拖拽、缩放和平移的力导向知识图谱"}),defs=el("defs");
+ for(const [type,color] of Object.entries(COLORS)){const m=el("marker",{id:"arrow-"+type,viewBox:"0 0 10 10",refX:"9",refY:"5",markerWidth:"5",markerHeight:"5",orient:"auto"});m.append(el("path",{d:"M0 0 L10 5 L0 10z",fill:color}));defs.append(m);}svg.append(defs);
+ const viewport=el("g",{id:"graphViewport"}),edgeLayer=el("g"),nodeLayer=el("g");viewport.append(edgeLayer,nodeLayer);svg.append(viewport);
+ const degree=new Map();for(const e of edges){degree.set(e.source_id,(degree.get(e.source_id)||0)+1);degree.set(e.target_id,(degree.get(e.target_id)||0)+1);}
+ const positions=new Map(),byId=new Map(nodes.map(n=>[n.id,n])),golden=Math.PI*(3-Math.sqrt(5));
+ nodes.forEach((n,i)=>{const angle=i*golden,r=85+Math.sqrt(i+1)*36;n.degree=degree.get(n.id)||0;positions.set(n.id,{x:W/2+Math.cos(angle)*r,y:H/2+Math.sin(angle)*r,vx:0,vy:0,fx:null,fy:null});});
+ for(const e of edges){const path=el("path",{class:"kg-edge "+(byId.get(e.target_id)?.type||"topic"),"marker-end":"url(#arrow-"+(byId.get(e.target_id)?.type||"topic")+")"}),tip=el("title");tip.textContent=(RELATIONS[e.relation]||e.relation)+(e.evidence?" · "+e.evidence:"");path.append(tip);edgeLayer.append(path);edgeEls.push({path,e});}
+ for(const n of nodes){const g=el("g",{class:"kg-node "+n.type,tabindex:"0",role:"button"});g.dataset.nodeId=n.id;g.append(el("circle",{r:radius(n),fill:COLORS[n.type]||"#888"}));if(n.type==="paper")g.append(el("circle",{r:radius(n)+5,class:"kg-halo"}));const label=el("text",{x:radius(n)+7,y:4});label.textContent=(n.name||n.id).length>34?(n.name||n.id).slice(0,33)+"…":(n.name||n.id);g.append(label);const tip=el("title");tip.textContent=n.name||n.id;g.append(tip);g.addEventListener("click",()=>detail(n));g.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();detail(n);}});nodeLayer.append(g);nodeEls.set(n.id,g);}
+ let drag=null,pan=null;
+ nodeLayer.addEventListener("pointerdown",ev=>{const g=ev.target.closest(".kg-node");if(!g)return;const p=positions.get(g.dataset.nodeId);if(!p)return;drag={p,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY};p.fx=p.x;p.fy=p.y;g.setPointerCapture(ev.pointerId);ev.stopPropagation();});
+ nodeLayer.addEventListener("pointermove",ev=>{if(!drag||drag.pointer!==ev.pointerId)return;const rect=svg.getBoundingClientRect(),dx=(ev.clientX-drag.x)*W/rect.width/view.scale,dy=(ev.clientY-drag.y)*H/rect.height/view.scale;drag.p.x+=dx;drag.p.y+=dy;drag.p.fx=drag.p.x;drag.p.fy=drag.p.y;drag.x=ev.clientX;drag.y=ev.clientY;});
+ nodeLayer.addEventListener("pointerup",ev=>{if(drag&&drag.pointer===ev.pointerId){drag.p.fx=null;drag.p.fy=null;drag=null;}});
+ svg.addEventListener("pointerdown",ev=>{if(ev.target.closest(".kg-node"))return;pan={x:ev.clientX,y:ev.clientY,bx:view.x,by:view.y};svg.setPointerCapture(ev.pointerId);});
+ svg.addEventListener("pointermove",ev=>{if(!pan)return;view.x=pan.bx+ev.clientX-pan.x;view.y=pan.by+ev.clientY-pan.y;setView();});svg.addEventListener("pointerup",()=>pan=null);
+ svg.addEventListener("wheel",ev=>{ev.preventDefault();view.scale=Math.max(.25,Math.min(3.5,view.scale*(ev.deltaY<0?1.12:.89)));setView();},{passive:false});
+ canvas.append(svg);view={x:0,y:0,scale:1};setView();
+ let tick=0;function step(){const ps=[...positions.values()],alpha=Math.max(.025,1-tick/230);
+  for(let i=0;i<ps.length;i++){const a=ps[i];if(a.fx!==null)continue;let fx=(W/2-a.x)*.0018,fy=(H/2-a.y)*.0018;
+   for(let j=i+1;j<ps.length;j++){const b=ps[j],dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy+1,d=Math.sqrt(d2),f=1250/d2;fx+=dx/d*f;fy+=dy/d*f;if(b.fx===null){b.vx-=dx/d*f*.025;b.vy-=dy/d*f*.025;}}
+   a.vx=(a.vx+fx*alpha)*.82;a.vy=(a.vy+fy*alpha)*.82;
+  }
+  for(const item of edgeEls){const a=positions.get(item.e.source_id),b=positions.get(item.e.target_id);if(!a||!b)continue;const dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,f=(d-135)*.0017*alpha;if(a.fx===null){a.vx+=dx/d*f;a.vy+=dy/d*f;}if(b.fx===null){b.vx-=dx/d*f;b.vy-=dy/d*f;}}
+  for(const [id,p] of positions){if(p.fx===null){p.x+=p.vx;p.y+=p.vy;}else{p.x=p.fx;p.y=p.fy;}nodeEls.get(id).setAttribute("transform","translate("+p.x+" "+p.y+")");}
+  for(const item of edgeEls){const a=positions.get(item.e.source_id),b=positions.get(item.e.target_id);if(!a||!b)continue;const dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,ra=radius(byId.get(item.e.source_id)),rb=radius(byId.get(item.e.target_id));item.path.setAttribute("d","M"+(a.x+dx/d*ra)+" "+(a.y+dy/d*ra)+" L"+(b.x-dx/d*rb)+" "+(b.y-dy/d*rb));}
+  tick++;if(tick<230||drag)frameId=requestAnimationFrame(step);
+ }
+ if(frameId)cancelAnimationFrame(frameId);frameId=requestAnimationFrame(step);
+ $("graphCounts").textContent=nodes.length+" 个节点 · "+edges.length+" 条关系"+(data.truncated?" · 数据已截断":"");if(selected&&byId.has(selected))detail(byId.get(selected));
 }
-function makeLink(href, label) {
-  const link = document.createElement("a");
-  link.href = href;
-  link.textContent = label;
-  if (/^https?:\/\//i.test(href)) { link.target = "_blank"; link.rel = "noopener"; }
-  return link;
-}
-function showNodeDetails(node) {
-  const panel = $("graphDetail");
-  panel.replaceChildren();
-  const heading = document.createElement("strong");
-  heading.textContent = node.name || node.id;
-  panel.appendChild(heading);
-  const type = document.createElement("span");
-  type.textContent = " · " + (TYPE_NAMES[node.type] || node.type);
-  panel.appendChild(type);
-  if (node.metadata && node.metadata.evidence) {
-    const evidence = document.createElement("p");
-    evidence.textContent = "证据：" + node.metadata.evidence;
-    panel.appendChild(evidence);
-  }
-  if (node.type === "paper") {
-    const arxivId = node.metadata?.arxiv_id || node.id.replace(/^paper:/, "");
-    panel.appendChild(makeLink("/library/papers/" + encodeURIComponent(arxivId), "打开论文详情"));
-  } else if (node.url && /^https?:\/\//i.test(node.url)) {
-    panel.appendChild(makeLink(node.url, "打开相关链接"));
-  }
-  const relations = graphData.edges.filter(edge => edge.source_id === node.id || edge.target_id === node.id);
-  const relatedTitle = document.createElement("div");
-  relatedTitle.className = "graph-related-title";
-  relatedTitle.textContent = "关联关系（" + relations.length + "）";
-  panel.appendChild(relatedTitle);
-  if (!relations.length) {
-    const empty = document.createElement("p"); empty.textContent = "暂无其他关联节点。"; panel.appendChild(empty); return;
-  }
-  const list = document.createElement("ul"); list.className = "graph-related-list";
-  const nodes = new Map(graphData.nodes.map(item => [item.id,item]));
-  for (const edge of relations.slice(0,40)) {
-    const otherId = edge.source_id === node.id ? edge.target_id : edge.source_id;
-    const other = nodes.get(otherId); if (!other) continue;
-    const li = document.createElement("li");
-    li.textContent = (RELATIONS[edge.relation] || edge.relation) + " → " + (other.name || other.id);
-    list.appendChild(li);
-  }
-  panel.appendChild(list);
-}
-
-function renderGraph(query = "") {
-  const q = query.trim().toLocaleLowerCase();
-  let nodes = graphData.nodes.slice();
-  let edges = graphData.edges.slice();
-  if (q) {
-    const matched = new Set(nodes.filter(n => (n.name || "").toLocaleLowerCase().includes(q) || (n.id || "").toLocaleLowerCase().includes(q)).map(n => n.id));
-    const connected = new Set(matched);
-    for (const edge of edges) {
-      if (matched.has(edge.source_id)) connected.add(edge.target_id);
-      if (matched.has(edge.target_id)) connected.add(edge.source_id);
-    }
-    nodes = nodes.filter(n => connected.has(n.id));
-    edges = edges.filter(e => connected.has(e.source_id) && connected.has(e.target_id));
-  }
-  const degree = new Map();
-  for (const edge of edges) {
-    degree.set(edge.source_id,(degree.get(edge.source_id)||0)+1);
-    degree.set(edge.target_id,(degree.get(edge.target_id)||0)+1);
-  }
-  const byDegree = (a,b) => (degree.get(b.id)||0) - (degree.get(a.id)||0) || String(a.name).localeCompare(String(b.name));
-  const paperTotal = nodes.filter(n => n.type === "paper").length;
-  const entityTotal = nodes.filter(n => n.type !== "paper").length;
-  const papers = nodes.filter(n => n.type === "paper").sort(byDegree).slice(0,36);
-  const entities = nodes.filter(n => n.type !== "paper").sort((a,b) => {
-    const order = {topic:0,code:1,dataset:2};
-    return (order[a.type] ?? 3) - (order[b.type] ?? 3) || byDegree(a,b);
-  }).slice(0,72);
-  const visibleIds = new Set([...papers,...entities].map(n => n.id));
-  edges = edges.filter(e => visibleIds.has(e.source_id) && visibleIds.has(e.target_id));
-  const graphHeight = Math.max(650, Math.max(papers.length * 76,entities.length * 56) + 170);
-  const svg = svgElement("svg",{viewBox:"0 0 1280 " + graphHeight,role:"img","aria-label":"论文与研究主题、代码仓库、数据集之间的关系图"});
-  const defs = svgElement("defs");
-  for (const [id,color] of [["topic","#7184a5"],["code","#16855b"],["dataset","#bd842b"]]) {
-    const marker = svgElement("marker",{id:"arrow-"+id,viewBox:"0 0 10 10",refX:"9",refY:"5",markerWidth:"6",markerHeight:"6",orient:"auto-start-reverse"});
-    marker.appendChild(svgElement("path",{d:"M 0 0 L 10 5 L 0 10 z",fill:color})); defs.appendChild(marker);
-  }
-  svg.appendChild(defs);
-  const positions = new Map();
-  const paperTop = 100, entityTop = 100;
-  papers.forEach((node,index) => positions.set(node.id,{x:250,y:paperTop+(index+1)*(graphHeight-150)/(papers.length+1)}));
-  entities.forEach((node,index) => positions.set(node.id,{x:1030,y:entityTop+(index+1)*(graphHeight-150)/(entities.length+1)}));
-  const leftTitle = svgElement("text",{x:250,y:42,class:"graph-column-title","text-anchor":"middle"}); leftTitle.textContent = "论文"; svg.appendChild(leftTitle);
-  const rightTitle = svgElement("text",{x:1030,y:42,class:"graph-column-title","text-anchor":"middle"}); rightTitle.textContent = "主题 / 代码 / 数据集"; svg.appendChild(rightTitle);
-  const nodeById = new Map([...papers,...entities].map(n => [n.id,n]));
-  for (const edge of edges) {
-    let paperId = edge.source_id, entityId = edge.target_id;
-    if (nodeById.get(paperId)?.type !== "paper" && nodeById.get(entityId)?.type === "paper") [paperId,entityId] = [entityId,paperId];
-    const paperPos = positions.get(paperId), entityPos = positions.get(entityId);
-    if (!paperPos || !entityPos) continue;
-    const otherType = nodeById.get(entityId)?.type || "topic";
-    const relationKind = otherType === "code" ? "code" : otherType === "dataset" ? "dataset" : "topic";
-    const path = svgElement("path",{d:"M "+paperPos.x+" "+paperPos.y+" C 480 "+paperPos.y+" 790 "+entityPos.y+" "+(entityPos.x-15)+" "+entityPos.y,class:"graph-edge "+relationKind,"marker-end":"url(#arrow-"+relationKind+")"});
-    const group = svgElement("g",{class:"graph-edge-group"});
-    const title = svgElement("title"); title.textContent = (RELATIONS[edge.relation] || edge.relation) + (edge.evidence ? " · " + edge.evidence : "");
-    path.appendChild(title); group.appendChild(path);
-    const labelX = 640, labelY = (paperPos.y + entityPos.y) / 2;
-    const label = RELATIONS[edge.relation] || edge.relation;
-    const labelWidth = label === "研究主题" ? 78 : 88;
-    group.appendChild(svgElement("rect",{x:labelX-labelWidth/2,y:labelY-10,width:labelWidth,height:20,rx:8,class:"graph-edge-label-bg"}));
-    const text = svgElement("text",{x:labelX,y:labelY+4,class:"graph-edge-label","text-anchor":"middle"}); text.textContent = label; group.appendChild(text);
-    svg.appendChild(group);
-  }
-  function addNode(node,position,side) {
-    const group = svgElement("g",{class:"graph-node "+node.type,tabindex:"0",role:"button","aria-label":(TYPE_NAMES[node.type]||node.type)+": "+node.name});
-    const radius = node.type === "paper" ? 10 : 9;
-    group.appendChild(svgElement("circle",{cx:position.x,cy:position.y,r:radius}));
-    const label = svgElement("text",{x:side==="left"?position.x-20:position.x+20,y:position.y+4,"text-anchor":side==="left"?"end":"start"});
-    label.textContent = shortLabel(node.name,side==="left"?48:38); group.appendChild(label);
-    const fullTitle = svgElement("title"); fullTitle.textContent = node.name || node.id; group.appendChild(fullTitle);
-    const activate = () => showNodeDetails(node);
-    group.addEventListener("click",activate);
-    group.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}});
-    svg.appendChild(group);
-  }
-  papers.forEach(node=>addNode(node,positions.get(node.id),"left"));
-  entities.forEach(node=>addNode(node,positions.get(node.id),"right"));
-  $("graphCanvas").replaceChildren(svg);
-  const trimmed = papers.length < paperTotal || entities.length < entityTotal;
-  $("graphCounts").textContent = papers.length+" 篇论文 / "+paperTotal+" 篇 · "+entities.length+" 个实体 / "+entityTotal+" 个 · "+edges.length+" 条关系" + (trimmed ? "（展示关联度较高的部分节点）" : "");
-  if (!nodes.length || !papers.length || !entities.length || !edges.length) {
-    const note = document.createElement("div"); note.className="empty";
-    note.textContent = !graphData.nodes.length ? "当前没有图谱数据；完成论文分析后会逐步生成主题和资源关联。" : "当前筛选结果没有可呈现的论文—实体关系，请清除筛选或先完成论文分析。";
-    $("graphCanvas").appendChild(note);
-  }
-}
-async function loadGraph() {
-  try {
-    const response = await fetch("/api/public/knowledge-graph?limit=160",{cache:"no-store"});
-    if (!response.ok) throw new Error("图谱数据加载失败");
-    graphData = await response.json();
-    renderGraph();
-  } catch(error) { $("graphCanvas").textContent=error.message; $("graphCounts").textContent="加载失败"; }
-}
-$("graphSearch").addEventListener("input",event=>renderGraph(event.target.value));
-$("graphReset").addEventListener("click",()=>{$("graphSearch").value="";renderGraph();});
-loadGraph();
+async function load(){try{const r=await fetch("/api/public/knowledge-graph?limit=300",{cache:"no-store"});if(!r.ok)throw Error("图谱数据加载失败");data=await r.json();const counts=data.counts_by_type||{};for(const type of Object.keys(TYPE_NAMES)){const c=$("count-"+type);if(c)c.textContent=counts[type]||0;}render();}catch(e){$("graphCanvas").textContent=e.message;$("graphCounts").textContent="加载失败";}}
+$("graphSearch").addEventListener("input",render);
+$("graphReset").addEventListener("click",()=>{$("graphSearch").value="";for(const t of Object.keys(TYPE_NAMES)){enabled.add(t);const c=$("filter-"+t);if(c)c.checked=true;}render();});
+for(const type of Object.keys(TYPE_NAMES)){const c=$("filter-"+type);if(c)c.addEventListener("change",()=>{if(c.checked)enabled.add(type);else enabled.delete(type);render();});}
+$("graphFit").addEventListener("click",()=>{view={x:0,y:0,scale:1};setView();});
+$("graphZoomIn").addEventListener("click",()=>{view.scale=Math.min(3.5,view.scale*1.2);setView();});
+$("graphZoomOut").addEventListener("click",()=>{view.scale=Math.max(.25,view.scale/1.2);setView();});
+load();
