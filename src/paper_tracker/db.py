@@ -251,7 +251,14 @@ def list_news(
     with connect() as conn:
         total = conn.execute("SELECT COUNT(*) AS n FROM news_items" + where, params).fetchone()["n"]
         rows = conn.execute(
-            "SELECT * FROM news_items" + where + " ORDER BY relevance_score DESC,published_at DESC,id DESC LIMIT ? OFFSET ?",
+            """SELECT *,
+                 MIN(100,relevance_score
+                   + CASE WHEN mention_count>1 THEN MIN(15,(mention_count-1)*5) ELSE 0 END
+                   + CASE WHEN julianday('now')-julianday(published_at)<1 THEN 12
+                          WHEN julianday('now')-julianday(published_at)<7 THEN 7
+                          WHEN julianday('now')-julianday(published_at)<30 THEN 2 ELSE 0 END
+                 ) AS hot_score
+               FROM news_items""" + where + " ORDER BY hot_score DESC,published_at DESC,id DESC LIMIT ? OFFSET ?",
             [*params, page_size, offset],
         ).fetchall()
         categories = conn.execute(
