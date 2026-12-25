@@ -203,6 +203,24 @@ def get_unanalyzed_papers(arxiv_ids: list[str]) -> list[dict[str, Any]]:
         result.append(item)
     return result
 
+def get_all_unanalyzed_papers() -> list[dict[str, Any]]:
+    """Return every stored paper that does not yet have an analysis."""
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT p.* FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id
+               WHERE a.arxiv_id IS NULL ORDER BY p.published_at ASC"""
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["authors"] = json.loads(item.pop("authors_json"))
+        item["categories"] = json.loads(item.pop("categories_json"))
+        item["matched_queries"] = json.loads(item.pop("matched_queries_json"))
+        item["published"] = item.pop("published_at")
+        result.append(item)
+    return result
+
+
 def save_analysis(arxiv_id: str, item: dict[str, Any], model: str, source: str) -> None:
     score = max(0, min(10, int(item.get("relevance_score", 0))))
     priority = "P0" if score >= 9 else "P1" if score >= 7 else "P2" if score >= 5 else "不推送"
@@ -344,6 +362,25 @@ def create_job(kind: str, payload: dict[str, Any], dedupe_key: str | None = None
         else:
             row = conn.execute("SELECT last_insert_rowid() AS id").fetchone()
         return int(row["id"])
+
+def create_job_if_not_active(kind: str, payload: dict[str, Any]) -> int | None:
+    """Atomically queue one manual job unless the same kind is already pending/running."""
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        active = conn.execute(
+            "SELECT id FROM jobs WHERE kind=? AND status IN ('pending','running') ORDER BY id DESC LIMIT 1",
+            (kind,),
+        ).fetchone()
+        if active:
+            return None
+        cursor = conn.execute(
+            """INSERT INTO jobs(kind,status,payload_json,next_attempt_at,created_at)
+               VALUES(?, 'pending', ?, ?, ?)""",
+            (kind, json.dumps(payload, ensure_ascii=False), stamp, stamp),
+        )
+        return int(cursor.lastrowid)
+
 
 def claim_job() -> dict[str, Any] | None:
     stamp = now_iso()
