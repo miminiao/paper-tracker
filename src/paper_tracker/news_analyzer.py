@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from typing import Any
 
@@ -103,8 +104,8 @@ def _normalize_digest(result: dict[str, Any], items: list[dict[str, Any]]) -> di
 
 
 def generate_daily_digest(date_key: str) -> str:
-    limit_raw = str(__import__("os").getenv("NEWS_AI_MAX_ITEMS", "80")).strip() or "80"
-    hours_raw = str(__import__("os").getenv("NEWS_AI_LOOKBACK_HOURS", "36")).strip() or "36"
+    limit_raw = os.getenv("NEWS_AI_MAX_ITEMS", "80").strip() or "80"
+    hours_raw = os.getenv("NEWS_AI_LOOKBACK_HOURS", "36").strip() or "36"
     try:
         limit = max(10, min(150, int(limit_raw)))
         lookback_hours = max(6, min(168, int(hours_raw)))
