@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -99,7 +100,7 @@ class ServiceTests(unittest.TestCase):
             "title": "New AI CAD agent release",
             "summary": "A new agent for CAD workflows.",
             "url": "https://news.example.com/cad-agent",
-            "published_at": "2026-12-25T08:00:00+00:00",
+            "published_at": datetime.now(timezone.utc).isoformat(),
             "category": "CAD × AI",
             "relevance_score": 90,
             "source_name": "Engineering News",
