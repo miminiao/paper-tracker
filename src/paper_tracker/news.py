@@ -201,24 +201,33 @@ def _has_term(text: str, term: str) -> bool:
 
 
 def score_news(title: str, summary: str, source_name: str = "") -> tuple[str, int]:
-    text = f"{title} {summary} {source_name}".casefold()
+    """Keep only CAD / 3D engineering-design news; generic AI stories are not relevant."""
+    text = f"{title} {summary}".casefold()
+    source = (source_name or "").casefold()
     cad_hits = sum(1 for term in CAD_TERMS if _has_term(text, term))
     ai_hits = sum(1 for term in AI_TERMS if _has_term(text, term))
     ai_hits += 1 if _has_term(text, "ai") else 0
-    if any(brand in source_name.casefold() for brand in ("anthropic", "openai", "deepmind", "hugging face")):
-        ai_hits = max(ai_hits, 1)
-    engineering_hits = sum(1 for term in ENGINEERING_TERMS if _has_term(text, term))
-
+    geometry_terms = (
+        "computational geometry", "mesh generation", "mesh reconstruction",
+        "point cloud", "shape reconstruction", "shape retrieval", "3d vision",
+        "3d geometry", "neural implicit", "implicit surface", "surface reconstruction",
+        "几何处理", "网格生成", "点云", "形状重建", "形状检索", "三维视觉",
+        "三维几何", "曲面重建", "隐式曲面", "几何算法",
+    )
+    geometry_hits = sum(1 for term in geometry_terms if _has_term(text, term))
+    cad_vendor_source = any(name in source for name in (
+        "autodesk", "solidworks", "catia", "dassault", "ptc", "siemens nx",
+        "creo", "onshape", "freecad",
+    ))
     if cad_hits and ai_hits:
-        return "CAD × AI", min(100, 68 + min(cad_hits, 3) * 5 + min(ai_hits, 3) * 4)
-    if cad_hits:
-        return "CAD 产业动态", min(78, 46 + min(cad_hits, 4) * 5 + (8 if engineering_hits else 0))
-    if ai_hits and engineering_hits:
-        return "AI × 工程", min(88, 55 + min(ai_hits, 3) * 5 + min(engineering_hits, 2) * 3)
-    if ai_hits:
-        return "AI 前沿动态", min(90, 60 + min(ai_hits, 4) * 6)
+        return "CAD × AI", min(100, 72 + min(cad_hits, 3) * 5 + min(ai_hits, 3) * 4)
+    if cad_hits or cad_vendor_source:
+        return "CAD 产业动态", min(88, 58 + min(cad_hits, 4) * 5 + (8 if cad_vendor_source else 0))
+    if geometry_hits and ai_hits:
+        return "三维几何与 CAD 相关 AI", min(90, 62 + min(geometry_hits, 3) * 5 + min(ai_hits, 3) * 4)
+    if geometry_hits:
+        return "三维几何与工程设计", min(78, 54 + min(geometry_hits, 4) * 5)
     return "", 0
-
 
 
 
