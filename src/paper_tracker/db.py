@@ -51,6 +51,7 @@ def init_db() -> None:
         matched_queries_json TEXT NOT NULL,
         url TEXT NOT NULL,
         pdf_url TEXT NOT NULL,
+        comment TEXT NOT NULL DEFAULT '',
         first_seen_at TEXT NOT NULL,
         last_seen_at TEXT NOT NULL
     );
@@ -65,6 +66,11 @@ def init_db() -> None:
         engineering_readiness TEXT NOT NULL,
         follow_up TEXT NOT NULL,
         reason TEXT NOT NULL,
+        code_status TEXT NOT NULL DEFAULT 'not_checked',
+        code_resources_json TEXT NOT NULL DEFAULT '[]',
+        dataset_status TEXT NOT NULL DEFAULT 'not_checked',
+        dataset_resources_json TEXT NOT NULL DEFAULT '[]',
+        resource_check_scope TEXT NOT NULL DEFAULT 'not_checked',
         model TEXT NOT NULL,
         analysis_source TEXT NOT NULL,
         analyzed_at TEXT NOT NULL
@@ -107,6 +113,20 @@ def init_db() -> None:
     with connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(schema)
+        paper_columns = {row["name"] for row in conn.execute("PRAGMA table_info(papers)").fetchall()}
+        if "comment" not in paper_columns:
+            conn.execute("ALTER TABLE papers ADD COLUMN comment TEXT NOT NULL DEFAULT ''")
+        analysis_columns = {row["name"] for row in conn.execute("PRAGMA table_info(analyses)").fetchall()}
+        analysis_migrations = {
+            "code_status": "TEXT NOT NULL DEFAULT 'not_checked'",
+            "code_resources_json": "TEXT NOT NULL DEFAULT '[]'",
+            "dataset_status": "TEXT NOT NULL DEFAULT 'not_checked'",
+            "dataset_resources_json": "TEXT NOT NULL DEFAULT '[]'",
+            "resource_check_scope": "TEXT NOT NULL DEFAULT 'not_checked'",
+        }
+        for column, declaration in analysis_migrations.items():
+            if column not in analysis_columns:
+                conn.execute(f"ALTER TABLE analyses ADD COLUMN {column} {declaration}")
         stamp = now_iso()
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -166,19 +186,20 @@ def upsert_papers(papers: list[dict[str, Any]]) -> None:
             paper.get("published", ""), paper.get("updated"),
             json.dumps(paper.get("categories", []), ensure_ascii=False),
             json.dumps(paper.get("matched_queries", []), ensure_ascii=False),
-            paper["url"], paper["pdf_url"], stamp, stamp,
+            paper["url"], paper["pdf_url"], paper.get("comment", ""), stamp, stamp,
         ))
     with connect() as conn:
         conn.executemany(
             """INSERT INTO papers(
                 arxiv_id,title,abstract,authors_json,published_at,updated_at,
-                categories_json,matched_queries_json,url,pdf_url,first_seen_at,last_seen_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                categories_json,matched_queries_json,url,pdf_url,comment,first_seen_at,last_seen_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(arxiv_id) DO UPDATE SET
                 title=excluded.title, abstract=excluded.abstract, authors_json=excluded.authors_json,
                 published_at=excluded.published_at, updated_at=excluded.updated_at,
                 categories_json=excluded.categories_json, matched_queries_json=excluded.matched_queries_json,
-                url=excluded.url, pdf_url=excluded.pdf_url, last_seen_at=excluded.last_seen_at""",
+                url=excluded.url, pdf_url=excluded.pdf_url, comment=excluded.comment,
+                last_seen_at=excluded.last_seen_at""",
             rows,
         )
 
@@ -228,15 +249,19 @@ def save_analysis(arxiv_id: str, item: dict[str, Any], model: str, source: str) 
         conn.execute(
             """INSERT INTO analyses(
                 arxiv_id,score,priority,topic_tags_json,one_line_summary,technical_contribution,
-                cad_product_implication,engineering_readiness,follow_up,reason,model,analysis_source,analyzed_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                cad_product_implication,engineering_readiness,follow_up,reason,
+                code_status,code_resources_json,dataset_status,dataset_resources_json,resource_check_scope,
+                model,analysis_source,analyzed_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(arxiv_id) DO UPDATE SET
                 score=excluded.score,priority=excluded.priority,topic_tags_json=excluded.topic_tags_json,
                 one_line_summary=excluded.one_line_summary,technical_contribution=excluded.technical_contribution,
                 cad_product_implication=excluded.cad_product_implication,
                 engineering_readiness=excluded.engineering_readiness,follow_up=excluded.follow_up,
-                reason=excluded.reason,model=excluded.model,analysis_source=excluded.analysis_source,
-                analyzed_at=excluded.analyzed_at""",
+                reason=excluded.reason,code_status=excluded.code_status,
+                code_resources_json=excluded.code_resources_json,dataset_status=excluded.dataset_status,
+                dataset_resources_json=excluded.dataset_resources_json,resource_check_scope=excluded.resource_check_scope,
+                model=excluded.model,analysis_source=excluded.analysis_source,analyzed_at=excluded.analyzed_at""",
             (
                 arxiv_id, score, priority,
                 json.dumps(item.get("topic_tags", []), ensure_ascii=False),
@@ -246,6 +271,11 @@ def save_analysis(arxiv_id: str, item: dict[str, Any], model: str, source: str) 
                 str(item.get("engineering_readiness", "摘要未说明")),
                 str(item.get("follow_up", "")),
                 str(item.get("reason", "")),
+                str(item.get("code_status", "uncertain")),
+                json.dumps(item.get("code_resources", []), ensure_ascii=False),
+                str(item.get("dataset_status", "uncertain")),
+                json.dumps(item.get("dataset_resources", []), ensure_ascii=False),
+                str(item.get("resource_check_scope", "arxiv_metadata")),
                 model, source, now_iso(),
             ),
         )
@@ -256,6 +286,13 @@ def _paper_from_row(row: sqlite3.Row) -> dict[str, Any]:
     item["categories"] = json.loads(item.pop("categories_json"))
     item["matched_queries"] = json.loads(item.pop("matched_queries_json"))
     item["topic_tags"] = json.loads(item.pop("topic_tags_json")) if item.get("topic_tags_json") else []
+    code_json = item.pop("code_resources_json", "[]")
+    dataset_json = item.pop("dataset_resources_json", "[]")
+    item["code_resources"] = json.loads(code_json) if code_json else []
+    item["dataset_resources"] = json.loads(dataset_json) if dataset_json else []
+    item["code_status"] = item.get("code_status") or "not_checked"
+    item["dataset_status"] = item.get("dataset_status") or "not_checked"
+    item["resource_check_scope"] = item.get("resource_check_scope") or "not_checked"
     item["published"] = item.pop("published_at")
     item["score"] = item.pop("score", None)
     return item
@@ -273,7 +310,8 @@ def get_qualified_analyses(
         rows = conn.execute(
             f"""SELECT p.*, a.score,a.priority,a.topic_tags_json,a.one_line_summary,
                        a.technical_contribution,a.cad_product_implication,a.engineering_readiness,
-                       a.follow_up,a.reason,a.model,a.analysis_source,a.analyzed_at
+                       a.follow_up,a.reason,a.code_status,a.code_resources_json,a.dataset_status,
+                       a.dataset_resources_json,a.resource_check_scope,a.model,a.analysis_source,a.analyzed_at
                 FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id
                 WHERE p.arxiv_id IN ({placeholders}) AND a.score>=?
                   AND (? IS NULL OR a.analyzed_at>=?)
@@ -489,7 +527,8 @@ def list_papers(page: int = 1, page_size: int = 25, query: str = "", priority: s
         ).fetchone()["n"]
         rows = conn.execute(
             """SELECT p.*,a.score,a.priority,a.topic_tags_json,a.one_line_summary,a.reason,
-                      a.analysis_source,a.analyzed_at
+                      a.code_status,a.code_resources_json,a.dataset_status,a.dataset_resources_json,
+                      a.resource_check_scope,a.analysis_source,a.analyzed_at
                FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id"""
             + where + " ORDER BY p.published_at DESC LIMIT ? OFFSET ?",
             [*params, page_size, offset],
@@ -505,7 +544,8 @@ def get_paper(arxiv_id: str) -> dict[str, Any] | None:
         row = conn.execute(
             """SELECT p.*,a.score,a.priority,a.topic_tags_json,a.one_line_summary,
                       a.technical_contribution,a.cad_product_implication,a.engineering_readiness,
-                      a.follow_up,a.reason,a.model,a.analysis_source,a.analyzed_at
+                      a.follow_up,a.reason,a.code_status,a.code_resources_json,a.dataset_status,
+                      a.dataset_resources_json,a.resource_check_scope,a.model,a.analysis_source,a.analyzed_at
                FROM papers p LEFT JOIN analyses a ON a.arxiv_id=p.arxiv_id
                WHERE p.arxiv_id=?""",
             (arxiv_id,),
