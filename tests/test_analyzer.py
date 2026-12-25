@@ -86,6 +86,14 @@ class LLMThinkingConfigTests(unittest.TestCase):
         }, clear=True):
             self.assertEqual(analyzer.configured_llm_provider(), "qwen")
 
+    def test_auto_prefers_known_endpoint_over_conflicting_model_name(self):
+        with patch.dict(os.environ, {
+            "LLM_PROVIDER": "auto",
+            "OPENAI_API_BASE_URL": "https://api.deepseek.com/v1",
+            "OPENAI_API_MODEL": "qwen-plus",
+        }, clear=True):
+            self.assertEqual(analyzer.configured_llm_provider(), "deepseek")
+
     def test_unknown_openai_compatible_endpoint_gets_no_vendor_extension(self):
         with patch.dict(os.environ, {
             "LLM_PROVIDER": "auto",
