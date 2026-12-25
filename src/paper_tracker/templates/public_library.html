@@ -9,7 +9,7 @@
   <header class="public-header">
     <div class="public-header-inner">
       <div><div class="eyebrow">CAD + AI RESEARCH WATCH</div><h1>研究论文库</h1><p>持续追踪 CAD、计算几何与 AI 技术进展</p></div>
-      <nav class="public-nav"><a class="admin-link" href="/knowledge-graph">知识图谱</a><a class="admin-link" href="/news">热点资讯</a><a class="admin-link" href="/">管理员入口</a></nav>
+      <nav class="public-nav"><a class="admin-link" href="/knowledge-graph">知识图谱</a><a class="admin-link" href="/news">热点资讯</a><a class="admin-link" href="/admin">管理员入口</a></nav>
     </div>
   </header>
   <main class="public-container">
@@ -41,9 +41,10 @@
         <button id="filterButton" class="public-button">筛选</button>
       </div>
       <div class="table-scroll">
-        <table>
-          <thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>状态</th><th>开源代码</th><th>数据集</th></tr></thead>
-          <tbody id="paperRows"><tr><td colspan="7" class="empty">正在加载论文…</td></tr></tbody>
+        <table class="paper-table">
+          <colgroup><col><col style="width:118px"><col style="width:76px"><col style="width:104px"><col style="width:104px"></colgroup>
+          <thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>状态</th></tr></thead>
+          <tbody id="paperRows"><tr><td colspan="5" class="empty">正在加载论文…</td></tr></tbody>
         </table>
       </div>
       <div class="pager"><button id="prevPage" class="public-button secondary">上一页</button><span id="pageLabel">—</span><button id="nextPage" class="public-button secondary">下一页</button></div>
