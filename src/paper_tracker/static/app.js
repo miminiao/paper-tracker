@@ -91,8 +91,8 @@ function renderJobRecords(items, emptyLabel) {
   if (!items.length) return '<div class="empty">'+emptyLabel+'</div>';
   const titles = {
     backfill:"历史补跑",daily_analysis:"每日分析",
-    manual_collect_analyze:"立即抓取并分析",manual_fetch:"立即抓取",
-    manual_analysis:"立即分析"
+    manual_collect_analyze:"立即综合分析",manual_fetch:"旧版抓取任务",
+    manual_analysis:"旧版分析任务"
   };
   return items.slice(0,16).map(j => {
     const pct = j.progress_total ? Math.round(j.progress_current/j.progress_total*100) : 0;
