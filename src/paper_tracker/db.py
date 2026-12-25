@@ -399,6 +399,25 @@ def save_news_digest(
             continue
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        previous = conn.execute(
+            "SELECT clusters_json,signals_json FROM news_digests WHERE date_key=?",
+            (date_key,),
+        ).fetchone()
+        if previous:
+            for field in ("clusters_json", "signals_json"):
+                try:
+                    previous_items = json.loads(previous[field] or "[]")
+                except (TypeError, json.JSONDecodeError):
+                    previous_items = []
+                for value in previous_items:
+                    if not isinstance(value, dict):
+                        continue
+                    for raw_id in value.get("article_ids") or []:
+                        try:
+                            article_ids.append(int(raw_id))
+                        except (TypeError, ValueError):
+                            continue
+        article_ids = sorted(set(article_ids))
         if article_ids:
             placeholders = ",".join("?" for _ in article_ids)
             conn.execute(
