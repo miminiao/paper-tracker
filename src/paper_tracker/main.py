@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -139,7 +139,14 @@ app = FastAPI(
     docs_url=None, redoc_url=None, openapi_url=None,
 )
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
-admin = APIRouter(dependencies=[Depends(require_auth)])
+
+
+@app.get("/", include_in_schema=False)
+async def root_redirect():
+    return RedirectResponse(url="/admin", status_code=307)
+
+
+admin = APIRouter(prefix="/admin", dependencies=[Depends(require_auth)])
 
 
 class SettingsUpdate(BaseModel):
@@ -261,6 +268,7 @@ async def healthz():
 
 
 # Admin console: all routes declared on this router require HTTP Basic Auth.
+@admin.get("", response_class=HTMLResponse)
 @admin.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
     return templates.TemplateResponse(request=request, name="index.html", context={})
