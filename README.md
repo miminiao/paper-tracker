@@ -79,6 +79,7 @@ cp .env.example .env
 - `NEWSNOW_API_URL`：NewsNow API 地址，默认 `https://newsnow.busiyi.world/api/s`。
 - `NEWSNOW_SOURCE_IDS`：逗号或分号分隔的 NewsNow source IDs；默认包含今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。
 - `NEWSNOW_MAX_PER_SOURCE`：每个平台每次最多读取条数，默认 35，范围 1–100。
+- `NEWSNOW_REQUEST_INTERVAL_SECONDS`：NewsNow 平台请求之间的间隔，默认 2 秒；顺序请求以降低共享 API 被限流的概率。
 - `NEWS_AI_ENABLED`：是否生成每日语义聚类和趋势简报，默认 1。
 - `NEWS_DIGEST_HOUR` / `NEWS_DIGEST_MINUTE`：每日 AI 简报生成时间，按 `APP_TIMEZONE` 解释，默认 09:00。
 - `NEWS_AI_MAX_ITEMS`：每次提交给模型聚类的新闻上限，默认 80，范围 10–150。
