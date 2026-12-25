@@ -144,7 +144,7 @@ def parse_feed(content: bytes, source_name: str, feed_url: str) -> list[dict[str
 
 def _has_term(text: str, term: str) -> bool:
     if term in {"cad", "ai", "llm", "3d"}:
-        return bool(re.search(r"\\b" + re.escape(term) + r"\\b", text))
+        return bool(re.search(r"\b" + re.escape(term) + r"\b", text))
     return term in text
 
 
