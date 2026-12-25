@@ -205,11 +205,12 @@ def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
                     published = row["published_at"]
                 conn.execute(
                     """UPDATE news_items SET summary=?,source_names_json=?,source_feed_urls_json=?,
-                       published_at=?,relevance_score=MAX(relevance_score,?),mention_count=?,
-                       last_seen_at=? WHERE id=?""",
+                       published_at=?,category=CASE WHEN ?>relevance_score THEN ? ELSE category END,
+                       relevance_score=MAX(relevance_score,?),mention_count=?,last_seen_at=? WHERE id=?""",
                     (
                         old_summary, json.dumps(sorted(names), ensure_ascii=False),
                         json.dumps(sorted(feeds), ensure_ascii=False), published,
+                        int(item.get("relevance_score") or 0), str(item.get("category") or ""),
                         int(item.get("relevance_score") or 0), max(1, len(names)), stamp, row["id"],
                     ),
                 )
