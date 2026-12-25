@@ -31,7 +31,7 @@ def _local_date(dt: datetime | None = None) -> str:
 
 
 def daily_fetch_days() -> int:
-    raw = os.getenv("DAILY_FETCH_DAYS", "2").strip() or "2"
+    raw = os.getenv("DAILY_FETCH_DAYS", "7").strip() or "7"
     value = int(raw)
     if value < 1 or value > 365:
         raise ValueError("DAILY_FETCH_DAYS must be between 1 and 365")
@@ -301,6 +301,13 @@ def run_fetch_job(job: dict[str, Any]) -> str:
     fetched = arxiv_client.fetch_range(start, end, progress=search_progress)
     db.upsert_papers(fetched)
     return f"立即抓取完成：检索到 {len(fetched)} 篇候选论文，已更新论文库；本次未调用 AI 分析。"
+
+
+def run_manual_collect_analyze_job(job: dict[str, Any]) -> str:
+    """Fetch recent papers, then analyze all pending papers in the library."""
+    fetch_message = run_fetch_job(job)
+    analysis_message = run_pending_analysis_job(job)
+    return f"{fetch_message}\\n{analysis_message}"
 
 
 def run_manual_push_job(job: dict[str, Any]) -> str:
