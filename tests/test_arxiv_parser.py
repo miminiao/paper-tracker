@@ -3,6 +3,20 @@ import unittest
 from paper_tracker.arxiv_client import parse_feed
 
 class ArxivParserTests(unittest.TestCase):
+    def test_atom_entry_preserves_arxiv_author_comment(self):
+        xml = b'''<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom"
+              xmlns:arxiv="http://arxiv.org/schemas/atom">
+          <entry>
+            <id>https://arxiv.org/abs/2401.00002</id>
+            <title>CAD Agent</title>
+            <summary>An AI assistant for CAD.</summary>
+            <arxiv:comment>Code: https://github.com/lab/cad-agent</arxiv:comment>
+          </entry>
+        </feed>'''
+        papers = parse_feed(xml)
+        self.assertEqual(papers[0]["comment"], "Code: https://github.com/lab/cad-agent")
+
     def test_atom_entry_is_normalized(self):
         xml = b'''<?xml version="1.0" encoding="UTF-8"?>
         <feed xmlns="http://www.w3.org/2005/Atom">
