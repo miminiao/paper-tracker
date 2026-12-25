@@ -193,6 +193,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(listing["total"], 1)
         self.assertEqual([item["title"] for item in listing["items"]], ["AI agent for parametric CAD"])
         self.assertEqual([item["title"] for item in digest_items], ["AI agent for parametric CAD"])
+
     def test_news_storage_and_retention_use_candidate_window(self):
         now = datetime.now(timezone.utc)
         def article(key, published_at):
@@ -211,6 +212,7 @@ class DatabaseTests(unittest.TestCase):
         result = db.prune_news_data(lookback_hours=1)
         self.assertEqual(result["news_items_deleted"], 1)
         self.assertEqual(db.list_news()["total"], 0)
+
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
         item.update({
