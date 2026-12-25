@@ -75,14 +75,14 @@ class NewsFeedTests(unittest.TestCase):
             "A model update with improved reasoning.",
             "Anthropic News",
         )
-        self.assertEqual(category, "AI 前沿动态")
-        self.assertGreater(score, 0)
+        self.assertEqual(category, "")
+        self.assertEqual(score, 0)
 
     def test_anthropic_official_listing_page_extracts_article_links_and_dates(self):
         html = b"""<!doctype html><html><body>
         <time>Sep 24, 2026</time>
-        <a href="/news/claude-new-model">Introducing Claude: a new model for reasoning</a>
-        <a href="/news/claude-new-model">The new model adds improved reasoning and computer-use capabilities for complex tasks.</a>
+        <a href="/news/claude-new-model">Introducing Claude: an AI agent for CAD geometry modeling</a>
+        <a href="/news/claude-new-model">The new model adds AI-assisted parametric CAD and geometry modeling tools.</a>
         <a href="https://evil.example/news/fake">Anthropic announces a fake link</a>
         </body></html>"""
         items = news.parse_anthropic_page(
@@ -91,7 +91,7 @@ class NewsFeedTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["url"], "https://www.anthropic.com/news/claude-new-model")
         self.assertEqual(items[0]["source_name"], "Anthropic News")
-        self.assertIn("improved reasoning", items[0]["summary"])
+        self.assertIn("parametric CAD", items[0]["summary"])
         self.assertTrue(items[0]["published_at"].startswith("2026-09-24"))
 
     def test_deepseek_web_search_results_are_normalized_and_date_filtered(self):
@@ -175,10 +175,10 @@ class NewsFeedTests(unittest.TestCase):
         payload = {
             "items": [
                 {
-                    "title": "Claude AI model release",
+                    "title": "Claude AI agent for parametric CAD design",
                     "url": "https://www.baidu.com/hot/claude",
                     "pubDate": 1790000000000,
-                    "extra": {"info": "A new AI model release"},
+                    "extra": {"info": "New AI agent for CAD modeling."},
                 },
                 {
                     "title": "Claude fake-domain link",
@@ -190,7 +190,7 @@ class NewsFeedTests(unittest.TestCase):
         items = news._parse_newsnow_items(payload, "baidu", "https://newsnow.example/api/s")
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["source_name"], "百度热搜")
-        self.assertEqual(items[0]["category"], "AI 前沿动态")
+        self.assertEqual(items[0]["category"], "CAD × AI")
         self.assertEqual(items[0]["url"], "https://www.baidu.com/hot/claude")
 
 
