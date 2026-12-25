@@ -233,15 +233,15 @@ def _response_result(response: Any, fmt: str) -> None:
         )
 
 
-def send_webhook(delivery: dict[str, Any]) -> None:
-    url = os.getenv("WEBHOOK_URL", "").strip()
+def send_webhook(delivery: dict[str, Any], webhook: dict[str, Any]) -> None:
+    url = str(webhook.get("webhook_url") or webhook.get("url") or "").strip()
     if not url:
-        raise RuntimeError("WEBHOOK_URL is not configured")
+        raise RuntimeError("Webhook URL is not configured")
     payload = delivery["payload"]
-    fmt = os.getenv("WEBHOOK_FORMAT", "generic").strip().lower() or "generic"
+    fmt = str(webhook.get("webhook_format") or webhook.get("format") or "generic").strip().lower()
     allowed_formats = {"generic", "feishu", "wecom", "welink"}
     if fmt not in allowed_formats:
-        raise ValueError("WEBHOOK_FORMAT must be generic, feishu, wecom, or welink")
+        raise ValueError("Webhook format must be generic, feishu, wecom, or welink")
 
     import requests
 
@@ -282,7 +282,7 @@ def send_webhook(delivery: dict[str, Any]) -> None:
     response = requests.post(
         url,
         json=body,
-        headers={"Idempotency-Key": str(delivery["period_key"])},
+        headers={"Idempotency-Key": f"{delivery['period_key']}:{delivery.get('webhook_id', webhook.get('id', 'target'))}"},
         timeout=30,
     )
     _response_result(response, fmt)
@@ -362,13 +362,34 @@ def run_resource_check_job(job: dict[str, Any]) -> str:
 
 
 def run_manual_push_job(job: dict[str, Any]) -> str:
-    """Immediately drain due outbox items, even if scheduled pushing is paused."""
+    """Immediately drain due outbox targets, optionally for one selected webhook."""
+    payload = job.get("payload") or {}
+    webhook_id = payload.get("webhook_id")
+    if webhook_id is not None:
+        webhook = db.get_webhook(int(webhook_id))
+        if not webhook:
+            return "该 Webhook 已删除，未执行推送。"
+        if not webhook["enabled"]:
+            return f"Webhook「{webhook['name']}」当前未启用，未执行推送。"
+    else:
+        enabled = [item for item in db.list_webhooks() if item["enabled"]]
+        if not enabled:
+            return "尚未配置已启用的 Webhook，请先在管理界面添加并启用推送目标。"
+
     sent = 0
-    for _ in range(100):
-        if not deliver_one(force=True):
+    failed = 0
+    processed = 0
+    for _ in range(500):
+        result = deliver_one(force=True, webhook_id=int(webhook_id) if webhook_id is not None else None)
+        if result is None:
             break
-        sent += 1
-    return f"立即推送完成：本次成功发送 {sent} 条；若仍有待推送消息，请检查失败原因或下次重试时间。"
+        processed += 1
+        if result == "sent":
+            sent += 1
+        else:
+            failed += 1
+    name = f"（目标 Webhook #{int(webhook_id)}）" if webhook_id is not None else "（全部已启用目标）"
+    return f"立即推送完成{name}：成功 {sent} 条，失败 {failed} 条；失败目标会按重试策略自动重试。";
 
 
 def run_pending_analysis_job(job: dict[str, Any]) -> str:
@@ -488,22 +509,27 @@ def run_analysis_job(job: dict[str, Any]) -> str:
     return f"每日分析完成：检索 {len(fetched)} 篇候选，新分析 {analyzed_count} 篇，达到推送阈值 {len(qualified)} 篇。"
 
 
-def deliver_one(force: bool = False) -> bool:
+def deliver_one(force: bool = False, webhook_id: int | None = None) -> str | None:
+    """Send one independently tracked delivery target; return sent, failed, or None."""
     if not force and not db.get_settings()["daily_push_enabled"]:
-        return False
-    delivery = db.claim_delivery()
-    if not delivery:
-        return False
+        return None
+    target = db.claim_delivery_target(webhook_id=webhook_id)
+    if not target:
+        return None
     try:
-        send_webhook(delivery)
-        db.mark_delivery_sent(int(delivery["id"]))
-        return True
+        send_webhook(target, target)
+        db.mark_delivery_target_sent(int(target["target_id"]))
+        return "sent"
     except Exception as exc:
         error = str(exc)
-        for secret_name in ("WEBHOOK_URL", "OPENAI_API_KEY"):
-            secret_value = os.getenv(secret_name, "").strip()
-            if secret_value:
-                error = error.replace(secret_value, "[REDACTED]")
-        db.mark_delivery_failed(int(delivery["id"]), int(delivery["attempts"]), error)
-        print(f"Delivery {delivery['id']} failed; retry scheduled: {error}", flush=True)
-        return False
+        secret_url = str(target.get("webhook_url") or target.get("url") or "").strip()
+        if secret_url:
+            error = error.replace(secret_url, "[REDACTED WEBHOOK URL]")
+        db.mark_delivery_target_failed(
+            int(target["target_id"]), int(target["attempts"]), error,
+        )
+        print(
+            f"Webhook delivery {target['target_id']} ({target.get('name', 'unknown')}) failed; retry scheduled: {error}",
+            flush=True,
+        )
+        return "failed"
