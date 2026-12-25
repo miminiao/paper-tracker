@@ -103,6 +103,39 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 1)
         self.assertTrue(db.get_setting("analysis_cursor"))
 
+    def test_manual_fetch_only_stores_metadata_without_analysis_or_cursor(self):
+        job = {"id": 101, "kind": "manual_fetch", "payload": {}}
+        with (
+            patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
+            patch.object(service.analyzer, "analyze_batch") as analyze,
+        ):
+            message = service.run_fetch_job(job)
+        self.assertIn("未调用 AI 分析", message)
+        self.assertIsNotNone(db.get_paper("2401.00002"))
+        self.assertIsNone(db.get_paper("2401.00002")["analyzed_at"])
+        self.assertEqual(db.get_setting("analysis_cursor", ""), "")
+        analyze.assert_not_called()
+
+    def test_manual_analysis_processes_stored_pending_papers_and_queues_qualified(self):
+        db.upsert_papers([self.paper()])
+        job = {"id": 102, "kind": "manual_analysis", "payload": {}}
+        with (
+            patch.object(service.arxiv_client, "fetch_range") as fetch,
+            patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
+        ):
+            message = service.run_pending_analysis_job(job)
+        self.assertIn("分析 1 篇", message)
+        paper = db.get_paper("2401.00002")
+        self.assertEqual(paper["analysis_source"], "manual")
+        self.assertEqual(db.overview()["counts"]["pending_deliveries"], 1)
+        self.assertEqual(db.get_setting("analysis_cursor", ""), "")
+        fetch.assert_not_called()
+
+    def test_manual_analysis_with_no_pending_papers_is_noop(self):
+        message = service.run_pending_analysis_job({"id": 103, "kind": "manual_analysis", "payload": {}})
+        self.assertIn("没有待分析论文", message)
+        self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
+
     def test_generic_detects_wecom_business_error_even_on_http_200(self):
         response = self.mock_response({
             "errcode": 40058,
