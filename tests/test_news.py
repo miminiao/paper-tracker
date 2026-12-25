@@ -94,6 +94,19 @@ class NewsFeedTests(unittest.TestCase):
         self.assertIn("improved reasoning", items[0]["summary"])
         self.assertTrue(items[0]["published_at"].startswith("2026-09-24"))
 
+    def test_newsnow_cache_status_is_accepted(self):
+        response = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"status": "cache", "items": []},
+        })()
+        with patch.object(news.requests, "get", return_value=response):
+            items, error = news._fetch_newsnow_source(
+                "baidu", "https://newsnow.example/api/s",
+                news.datetime.now(news.timezone.utc), 35,
+            )
+        self.assertEqual(items, [])
+        self.assertIsNone(error)
+
     def test_newsnow_api_application_errors_are_reported(self):
         response = type("Response", (), {
             "raise_for_status": lambda self: None,
