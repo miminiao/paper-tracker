@@ -20,7 +20,7 @@ function priorityPill(priority) {
 function formatBeijingTime(value) {
   if (!value) return "—";
   let raw = String(value);
-  if (!/[zZ]|[+-]\\d{2}:?\\d{2}$/.test(raw)) raw += "Z";
+  if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) raw += "Z";
   const date = new Date(raw);
   if (Number.isNaN(date.getTime())) return esc(value);
   return new Intl.DateTimeFormat("zh-CN", {
@@ -255,7 +255,7 @@ $("webhookForm").addEventListener("submit", async e => {
     resetWebhookForm();
     await Promise.all([loadWebhooks(),loadWebhookLogs(),loadOverview()]);
   } catch(err) { $("webhookFormFeedback").textContent = "保存失败："+err.message; }
-  finally { button.disabled = false; button.textContent = id?"保存修改":"添加 Webhook"; }
+  finally { button.disabled = false; if (button.textContent === "保存中…") button.textContent = $("webhookId").value ? "保存修改" : "添加 Webhook"; }
 });
 $("backfillForm").addEventListener("submit", async e => {
   e.preventDefault();
