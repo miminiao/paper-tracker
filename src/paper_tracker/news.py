@@ -642,11 +642,9 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
         or os.getenv("DEEPSEEK_API_KEY", "").strip()
         or os.getenv("OPENAI_API_KEY", "").strip()
     )
-    web_search_base = (
-        os.getenv("NEWS_WEB_SEARCH_API_BASE_URL", "").strip()
-        or os.getenv("OPENAI_API_BASE_URL", "").strip()
-        or "https://api.deepseek.com"
-    )
+    web_search_base = os.getenv("NEWS_WEB_SEARCH_API_BASE_URL", "").strip() or "https://api.deepseek.com"
+    if web_search_base.rstrip("/").endswith("/v1"):
+        web_search_base = web_search_base.rstrip("/")[:-3]
     web_search_attempted = 0
     if web_search_queries and not web_search_key:
         failures.append("DeepSeek Search: missing NEWS_WEB_SEARCH_API_KEY / OPENAI_API_KEY")
