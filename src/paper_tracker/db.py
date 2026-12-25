@@ -1183,6 +1183,58 @@ def list_webhook_deliveries(limit: int = 50, webhook_id: int | None = None) -> l
     return [dict(row) for row in rows]
 
 
+def claim_delivery() -> dict[str, Any] | None:
+    """Legacy aggregate-delivery claim retained for compatibility with older callers."""
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT * FROM deliveries
+               WHERE status='pending' AND next_attempt_at<=?
+               ORDER BY created_at,id LIMIT 1""",
+            (stamp,),
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        conn.execute(
+            "UPDATE deliveries SET status='sending',attempts=attempts+1 WHERE id=?",
+            (row["id"],),
+        )
+        payload = dict(row)
+        payload["attempts"] = int(row["attempts"]) + 1
+        payload["payload"] = json.loads(row["payload_json"])
+        conn.commit()
+        return payload
+
+
+def mark_delivery_sent(delivery_id: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE deliveries SET status='sent',sent_at=?,last_error='' WHERE id=?",
+            (now_iso(), delivery_id),
+        )
+
+
+def mark_delivery_failed(delivery_id: int, attempts: int, error: str) -> None:
+    delay_minutes = min(360, 2 ** min(max(attempts, 1), 8))
+    next_time = (datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)).isoformat()
+    with connect() as conn:
+        conn.execute(
+            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error=? WHERE id=?",
+            (next_time, error[:2000], delivery_id),
+        )
+
+
+def retry_delivery(delivery_id: int) -> bool:
+    with connect() as conn:
+        cursor = conn.execute(
+            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error='' WHERE id=? AND status='pending'",
+            (now_iso(), delivery_id),
+        )
+        return cursor.rowcount > 0
+
+
 def create_job(kind: str, payload: dict[str, Any], dedupe_key: str | None = None) -> int:
     stamp = now_iso()
     with connect() as conn:
