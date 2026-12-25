@@ -15,11 +15,16 @@
   <main class="public-container">
     <section class="public-panel">
       <div class="panel-heading"><div><div class="eyebrow">RELATIONSHIP EXPLORER</div><h2>论文与技术资源关联</h2></div><span id="graphCounts" class="muted">加载中…</span></div>
-      <div class="graph-toolbar"><input id="graphSearch" type="search" placeholder="搜索论文、主题、代码仓库或数据集"><button id="graphReset" class="public-button secondary" type="button">清除筛选</button></div>
-      <div class="graph-legend"><span class="legend-paper">论文</span><span class="legend-topic">研究主题关系</span><span class="legend-code">代码</span><span class="legend-dataset">数据集</span></div>
+      <div class="graph-toolbar"><input id="graphSearch" type="search" placeholder="搜索论文、主题、代码仓库或数据集"><button id="graphReset" class="public-button secondary" type="button">重置</button><button id="graphZoomOut" class="public-button secondary" type="button">−</button><button id="graphZoomIn" class="public-button secondary" type="button">＋</button><button id="graphFit" class="public-button secondary" type="button">适配视图</button></div>
+      <div class="graph-legend">
+        <label><input id="filter-paper" type="checkbox" checked><span class="legend-paper">论文 <b id="count-paper">0</b></span></label>
+        <label><input id="filter-topic" type="checkbox" checked><span class="legend-topic">研究主题 <b id="count-topic">0</b></span></label>
+        <label><input id="filter-code" type="checkbox" checked><span class="legend-code">开源代码 <b id="count-code">0</b></span></label>
+        <label><input id="filter-dataset" type="checkbox" checked><span class="legend-dataset">数据集 <b id="count-dataset">0</b></span></label>
+      </div>
       <div id="graphCanvas" class="graph-canvas"><div class="empty">正在加载图谱…</div></div>
       <div id="graphDetail" class="graph-detail">点击任意节点查看它连接的论文、主题或资源；关系线上会标出关联类型。</div>
-      <p class="graph-note">连线表示论文与 AI 分析主题标签、论文中明确提及的代码仓库/数据集之间的关联；点击节点可查看相邻节点与证据。当前不推断论文引用、方法改进或因果关系。</p>
+      <p class="graph-note">节点可拖拽，空白处拖动可平移，滚轮或按钮可缩放；点击节点查看关联和证据。图谱采用力导向布局，节点不按类别固定分列。连线表示论文与主题、代码仓库、数据集之间的已记录关联，不推断论文引用或因果关系。</p>
     </section>
     <footer>Paper Tracker · CAD + AI 研究情报</footer>
   </main>
