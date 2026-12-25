@@ -491,10 +491,14 @@ def _fetch_deepseek_web_search(
     """Fetch a small set of recent, evidence-linked results using TrendRadar's DeepSeek Search API."""
     try:
         effective_query = query.strip()
-        if not re.search(r"\\bafter:\\d{4}-\\d{2}-\\d{2}\\b", effective_query, re.IGNORECASE):
-            effective_query = f"{effective_query} after:{cutoff.date().isoformat()}"
-        if len(effective_query) > 128:
-            effective_query = effective_query[:128].strip()
+        date_operator = f"after:{cutoff.date().isoformat()}"
+        if not re.search(r"\bafter:\d{4}-\d{2}-\d{2}\b", effective_query, re.IGNORECASE):
+            max_query_length = 128 - len(date_operator) - 1
+            effective_query = effective_query[:max_query_length].strip() + " " + date_operator
+        elif len(effective_query) > 128:
+            date_match = re.search(r"\bafter:\d{4}-\d{2}-\d{2}\b", effective_query, re.IGNORECASE)
+            base_query = re.sub(r"\bafter:\d{4}-\d{2}-\d{2}\b", "", effective_query, flags=re.IGNORECASE).strip()
+            effective_query = base_query[:128 - len(date_match.group(0)) - 1].strip() + " " + date_match.group(0)
         endpoint = api_base.rstrip("/") + "/v1/tools/search"
         response = requests.post(
             endpoint,
