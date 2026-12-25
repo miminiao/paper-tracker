@@ -132,10 +132,18 @@ def _parse_date(value: str) -> datetime | None:
     try:
         result = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        try:
-            result = parsedate_to_datetime(value)
-        except (TypeError, ValueError, OverflowError):
-            return None
+        result = None
+        for date_format in ("%b %d, %Y", "%B %d, %Y"):
+            try:
+                result = datetime.strptime(value, date_format).replace(tzinfo=timezone.utc)
+                break
+            except ValueError:
+                continue
+        if result is None:
+            try:
+                result = parsedate_to_datetime(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
     if result.tzinfo is None:
         result = result.replace(tzinfo=timezone.utc)
     return result.astimezone(timezone.utc)
