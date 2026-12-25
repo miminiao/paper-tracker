@@ -57,6 +57,23 @@ class DatabaseTests(unittest.TestCase):
         future = "2999-01-01T00:00:00+00:00"
         self.assertEqual(db.get_qualified_analyses(["2401.00001"], 5, future), [])
 
+    def test_analysis_resource_fields_round_trip(self):
+        item = self.sample_analysis()
+        item.update({
+            "code_status": "found",
+            "code_resources": [{"name": "Official code", "url": "https://github.com/example/project", "evidence": "code: https://github.com/example/project"}],
+            "dataset_status": "mentioned_no_link",
+            "dataset_resources": [{"name": "CAD benchmark", "url": "", "evidence": "we introduce the CAD benchmark"}],
+            "resource_check_scope": "arxiv_metadata",
+        })
+        db.save_analysis("2401.00001", item, "test-model", "daily")
+        paper = db.get_paper("2401.00001")
+        self.assertEqual(paper["code_status"], "found")
+        self.assertEqual(paper["code_resources"][0]["url"], "https://github.com/example/project")
+        self.assertEqual(paper["dataset_status"], "mentioned_no_link")
+        self.assertEqual(paper["dataset_resources"][0]["name"], "CAD benchmark")
+        self.assertEqual(paper["resource_check_scope"], "arxiv_metadata")
+
     def test_outbox_persists_and_is_idempotent(self):
         payload = {"title": "daily", "text": "paper", "papers": []}
         first = db.create_delivery("daily:2024-01-01", payload, ["2401.00001"])
