@@ -20,7 +20,7 @@ class PublicLibraryAccessTests(unittest.TestCase):
                 self.assertNotIn(main.require_auth, self.dependency_calls(path))
 
     def test_admin_pages_and_apis_require_basic_auth(self):
-        for path in ("/", "/papers/{arxiv_id}", "/api/settings", "/api/jobs", "/api/deliveries", "/api/actions/news-refresh", "/api/actions/resource-check", "/api/actions/news-digest"):
+        for path in ("/", "/papers/{arxiv_id}", "/api/settings", "/api/jobs", "/api/deliveries", "/api/actions/collect-analyze", "/api/actions/push", "/api/webhooks", "/api/webhook-deliveries"):
             with self.subTest(path=path):
                 self.assertIn(main.require_auth, self.dependency_calls(path))
 
