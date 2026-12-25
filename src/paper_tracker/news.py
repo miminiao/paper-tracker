@@ -588,7 +588,7 @@ def _fetch_feed(
         entries = parse_feed(response.content, name, url)
         recent = [
             item for item in entries
-            if not item["published_at"] or _parse_date(item["published_at"]) >= cutoff
+            if item["published_at"] and _parse_date(item["published_at"]) and _parse_date(item["published_at"]) >= cutoff
         ]
         recent.sort(key=lambda item: item["published_at"], reverse=True)
         return recent[:max_per_feed], None
