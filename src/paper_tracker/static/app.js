@@ -46,6 +46,22 @@ async function loadOverview() {
   $("timezoneLabel").textContent = "调度时区：" + data.timezone;
   $("scheduleLabel").textContent = "每日 " + data.analysis_schedule + " · " + data.timezone;
 }
+function resourceCell(status, resources) {
+  const labels = {
+    found:"已发现", mentioned_no_link:"有提及", not_mentioned:"未提及",
+    uncertain:"不确定", not_checked:"未检测"
+  };
+  const cls = status === "found" ? "sent" : status === "mentioned_no_link" ? "pending" : "neutral";
+  const items = (resources || []).filter(r => r && typeof r === "object");
+  const links = items.filter(r => /^https?:\/\//i.test(r.url || "")).slice(0,2);
+  if (links.length) {
+    return '<span class="pill '+cls+'">'+esc(labels[status] || "已发现")+'</span> '
+      + links.map(r => '<a class="resource-table-link" href="'+esc(r.url)+'" target="_blank" rel="noopener">'+esc(r.name || "链接")+'</a>').join(" ");
+  }
+  const mentions = items.map(r => esc(r.name || "")).filter(Boolean).slice(0,2);
+  return '<span class="pill '+cls+'">'+esc(labels[status] || "不确定")+'</span>'
+    +(mentions.length ? '<small class="resource-table-name">'+mentions.join("、")+'</small>' : "");
+}
 async function loadPapers() {
   const params = new URLSearchParams({
     page:String(currentPage),page_size:"25",q:$("searchInput").value,
@@ -58,7 +74,7 @@ async function loadPapers() {
   $("prevPage").disabled = currentPage <= 1;
   $("nextPage").disabled = currentPage >= currentPages;
   if (!data.items.length) {
-    $("paperRows").innerHTML = '<tr><td colspan="5" class="empty">没有找到论文。可以调整筛选条件，或先运行历史补跑。</td></tr>';
+    $("paperRows").innerHTML = '<tr><td colspan="7" class="empty">没有找到论文。可以调整筛选条件，或先运行历史补跑。</td></tr>';
     return;
   }
   $("paperRows").innerHTML = data.items.map(p => {
@@ -66,7 +82,9 @@ async function loadPapers() {
     const analysis = p.analyzed_at ? '<span class="pill sent">已分析</span>' : '<span class="pill pending">待分析</span>';
     return '<tr><td><a class="paper-title-link" href="/papers/'+encodeURIComponent(p.arxiv_id)+'">'+esc(p.title)+'</a><div class="paper-subtitle">'+esc(subtitle)+'</div></td>'
       + '<td>'+esc((p.published||"").slice(0,10))+'</td><td>'+(p.score == null ? "—" : esc(p.score+"/10"))+'</td>'
-      + '<td>'+priorityPill(p.priority)+'</td><td>'+analysis+'</td></tr>';
+      + '<td>'+priorityPill(p.priority)+'</td><td>'+analysis+'</td>'
+      + '<td>'+resourceCell(p.code_status,p.code_resources)+'</td>'
+      + '<td>'+resourceCell(p.dataset_status,p.dataset_resources)+'</td></tr>';
   }).join("");
 }
 function renderJobRecords(items, emptyLabel) {
@@ -74,8 +92,7 @@ function renderJobRecords(items, emptyLabel) {
   const titles = {
     backfill:"历史补跑",daily_analysis:"每日分析",
     manual_collect_analyze:"立即抓取并分析",manual_fetch:"立即抓取",
-    manual_analysis:"立即分析",resource_check:"历史开源资源补查",
-    news_refresh:"刷新热点资讯",news_digest:"生成 AI 趋势简报"
+    manual_analysis:"立即分析"
   };
   return items.slice(0,16).map(j => {
     const pct = j.progress_total ? Math.round(j.progress_current/j.progress_total*100) : 0;
@@ -88,14 +105,10 @@ function renderJobRecords(items, emptyLabel) {
   }).join("");
 }
 async function loadJobs() {
-  const data = await api("/api/jobs?limit=80");
-  const analysisKinds = new Set(["daily_analysis","manual_collect_analyze","manual_analysis","manual_fetch","backfill"]);
-  const toolKinds = new Set(["resource_check","news_refresh","news_digest"]);
+  const data = await api("/api/jobs?limit=60");
+  const kinds = new Set(["daily_analysis","manual_collect_analyze","backfill"]);
   $("jobList").innerHTML = renderJobRecords(
-    data.items.filter(j => analysisKinds.has(j.kind)), "暂无分析任务记录"
-  );
-  $("toolJobList").innerHTML = renderJobRecords(
-    data.items.filter(j => toolKinds.has(j.kind)), "暂无辅助任务记录"
+    data.items.filter(j => kinds.has(j.kind)), "暂无分析任务记录"
   );
   document.querySelectorAll("[data-retry-job]").forEach(button => button.addEventListener("click", async () => {
     try { await api("/api/jobs/"+button.dataset.retryJob+"/retry",{method:"POST"}); await loadJobs(); }
@@ -235,11 +248,8 @@ async function triggerManualAction(kind, buttonId, feedbackId) {
     button.textContent = original;
   }
 }
-$("collectAnalyzeNowButton").addEventListener("click", () => triggerManualAction("collect-analyze","collectAnalyzeNowButton","manualActionFeedback"));
+$("analysisNowButton").addEventListener("click", () => triggerManualAction("collect-analyze","analysisNowButton","analysisActionFeedback"));
 $("pushNowButton").addEventListener("click", () => triggerManualAction("push","pushNowButton","pushSettingsFeedback"));
-$("newsRefreshButton").addEventListener("click", () => triggerManualAction("news-refresh","newsRefreshButton","toolActionFeedback"));
-$("resourceCheckButton").addEventListener("click", () => triggerManualAction("resource-check","resourceCheckButton","toolActionFeedback"));
-$("newsDigestButton").addEventListener("click", () => triggerManualAction("news-digest","newsDigestButton","toolActionFeedback"));
 function resetWebhookForm() {
   $("webhookId").value = "";
   $("webhookForm").reset();
