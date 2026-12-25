@@ -149,7 +149,6 @@ def init_db() -> None:
         last_seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_news_rank ON news_items(relevance_score DESC,published_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_news_cluster ON news_items(ai_cluster_id,published_at DESC);
     CREATE TABLE IF NOT EXISTS news_digests (
         date_key TEXT PRIMARY KEY,
         overview TEXT NOT NULL DEFAULT '',
@@ -195,6 +194,7 @@ def init_db() -> None:
         for column, declaration in news_migrations.items():
             if column not in news_columns:
                 conn.execute(f"ALTER TABLE news_items ADD COLUMN {column} {declaration}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_news_cluster ON news_items(ai_cluster_id,published_at DESC)")
     rebuild_knowledge_graph()
 
 
