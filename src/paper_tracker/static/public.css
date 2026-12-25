@@ -67,3 +67,5 @@ td{padding:12px 13px;border-top:1px solid var(--line);vertical-align:top}tbody t
 .resource-table-link{display:block;font-size:11px;margin-top:4px;overflow-wrap:anywhere}
 .resource-table-name{display:block;font-size:11px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
 .resource-status.mentioned{background:#fff2da;color:#94600d}
+
+.resource-empty{margin:6px 0 0;font-size:12px;line-height:1.65}
