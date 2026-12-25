@@ -64,6 +64,7 @@ class NewsFeedTests(unittest.TestCase):
         html = b"""<!doctype html><html><body>
         <time>Sep 24, 2026</time>
         <a href="/news/claude-new-model">Introducing Claude: a new model for reasoning</a>
+        <a href="/news/claude-new-model">The new model adds improved reasoning and computer-use capabilities for complex tasks.</a>
         <a href="https://evil.example/news/fake">Anthropic announces a fake link</a>
         </body></html>"""
         items = news.parse_anthropic_page(
@@ -72,7 +73,27 @@ class NewsFeedTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["url"], "https://www.anthropic.com/news/claude-new-model")
         self.assertEqual(items[0]["source_name"], "Anthropic News")
+        self.assertIn("improved reasoning", items[0]["summary"])
         self.assertTrue(items[0]["published_at"].startswith("2026-09-24"))
+
+    def test_newsnow_api_application_errors_are_reported(self):
+        response = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"status": "error", "message": "rate limited"},
+        })()
+        with patch.object(news.requests, "get", return_value=response):
+            items, error = news._fetch_newsnow_source(
+                "baidu", "https://newsnow.example/api/s",
+                news.datetime.now(news.timezone.utc), 35,
+            )
+        self.assertEqual(items, [])
+        self.assertIn("status=error", error)
+
+    def test_default_newsnow_sources_match_trendradar_platform_set(self):
+        source_ids = {source[0] for source in news.DEFAULT_NEWSNOW_SOURCES}
+        self.assertEqual(len(source_ids), 11)
+        self.assertIn("zhihu", source_ids)
+        self.assertIn("bilibili-hot-search", source_ids)
 
     def test_newsnow_trendradar_hotlist_filters_expected_domains(self):
         payload = {
