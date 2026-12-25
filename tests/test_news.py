@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from paper_tracker import news
 
@@ -40,7 +41,7 @@ class NewsFeedTests(unittest.TestCase):
         self.assertEqual(news.parse_feed(xml, "General Blog", "https://example.org/feed"), [])
 
     def test_custom_feed_configuration(self):
-        with unittest.mock.patch.dict("os.environ", {
+        with patch.dict("os.environ", {
             "NEWS_FEEDS": "CAD Source|https://example.org/cad.xml;AI Source|https://example.org/ai.xml"
         }):
             self.assertEqual(news.configured_feeds(), [
