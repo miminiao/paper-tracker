@@ -219,6 +219,16 @@ async def api_public_paper_detail(arxiv_id: str):
     return _public_paper(item)
 
 
+@app.get("/knowledge-graph", response_class=HTMLResponse)
+async def knowledge_graph_page(request: Request):
+    return templates.TemplateResponse(request=request, name="knowledge_graph.html", context={})
+
+
+@app.get("/api/public/knowledge-graph")
+async def api_public_knowledge_graph(limit: int = Query(160, ge=1, le=300)):
+    return db.get_knowledge_graph(limit)
+
+
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "service": "paper-tracker"}
