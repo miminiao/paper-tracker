@@ -111,10 +111,11 @@ def generate_daily_digest(date_key: str) -> str:
     hours_raw = os.getenv("NEWS_AI_LOOKBACK_HOURS", "36").strip() or "36"
     try:
         limit = max(10, min(150, int(limit_raw)))
-        lookback_hours = max(6, min(168, int(hours_raw)))
+        lookback_hours = max(1, min(168, int(hours_raw)))
     except ValueError as exc:
         raise ValueError("NEWS_AI_MAX_ITEMS and NEWS_AI_LOOKBACK_HOURS must be integers") from exc
 
+    db.prune_news_data(lookback_hours)
     items = db.get_recent_news_for_ai(limit=limit, lookback_hours=lookback_hours)
     if not items:
         digest = {
@@ -122,7 +123,7 @@ def generate_daily_digest(date_key: str) -> str:
             "clusters": [], "signals": [], "watch_items": [], "cad_implications": [],
         }
         db.save_news_digest(date_key, digest, "no-data", 0)
-        return "每日 AI 趋势简报已生成：回溯窗口内没有符合条件的资讯。"
+        return "每日 CAD 资讯简报已生成：回溯窗口内没有符合条件的资讯。"
 
     compact = [{
         "id": int(item["id"]),
