@@ -29,6 +29,10 @@ class PublicLibraryAccessTests(unittest.TestCase):
             "arxiv_id": "2401.00001",
             "title": "CAD Agent",
             "reason": "CAD impact",
+            "code_status": "found",
+            "code_resources": [{"name": "Official code", "url": "https://github.com/lab/cad-agent"}],
+            "dataset_status": "not_mentioned",
+            "dataset_resources": [],
             "analysis_source": "daily",
             "model": "private-model-name",
             "deliveries": [{"id": 7}],
@@ -37,6 +41,9 @@ class PublicLibraryAccessTests(unittest.TestCase):
         public = main._public_paper(paper)
         self.assertEqual(public["title"], "CAD Agent")
         self.assertEqual(public["reason"], "CAD impact")
+        self.assertEqual(public["code_status"], "found")
+        self.assertEqual(public["code_resources"][0]["url"], "https://github.com/lab/cad-agent")
+        self.assertEqual(public["dataset_status"], "not_mentioned")
         self.assertNotIn("analysis_source", public)
         self.assertNotIn("model", public)
         self.assertNotIn("deliveries", public)
