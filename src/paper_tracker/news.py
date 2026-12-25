@@ -78,20 +78,29 @@ TRAILING_URL_PUNCTUATION = ".,;:!?)]}"
 
 def configured_feeds() -> list[tuple[str, str]]:
     raw = os.getenv("NEWS_FEEDS", "").strip()
-    raw_entries = raw.split(";") if raw else []
-    if not raw:
-        return DEFAULT_FEEDS[:]
-    feeds = []
-    for entry in raw_entries:
+    entries = raw.split(";") if raw else []
+    entries.extend(os.getenv("NEWS_EXTRA_FEEDS", "").split(";"))
+    feeds = DEFAULT_FEEDS[:] if not raw else []
+    for entry in entries:
         entry = entry.strip()
         if not entry:
             continue
-        for extra in os.getenv("NEWS_EXTRA_FEEDS", "").split(";"):
-        entry = extra.strip()
-        if entry:
-            raw_entries.append(entry)
-    return feeds
-
+        if "|" in entry:
+            name, url = entry.split("|", 1)
+        else:
+            url = entry
+            name = url.split("/", 3)[2] if "://" in url else "Custom feed"
+        name, url = name.strip(), url.strip()
+        if name and url.startswith(("https://", "http://")):
+            feeds.append((name[:120], url))
+    # Keep the configured source list deterministic and avoid polling the same URL twice.
+    seen = set()
+    result = []
+    for name, url in feeds:
+        if url not in seen:
+            seen.add(url)
+            result.append((name, url))
+    return result
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
