@@ -186,7 +186,13 @@ def _public_paper(item: dict) -> dict:
         "follow_up", "reason", "analyzed_at", "code_status", "code_resources",
         "dataset_status", "dataset_resources", "resource_check_scope",
     )
-    return {key: item.get(key) for key in public_fields}
+    public = {key: item.get(key) for key in public_fields}
+    public["code_resources"] = item.get("code_resources") or []
+    public["dataset_resources"] = item.get("dataset_resources") or []
+    public["code_status"] = item.get("code_status") or "not_checked"
+    public["dataset_status"] = item.get("dataset_status") or "not_checked"
+    public["resource_check_scope"] = item.get("resource_check_scope") or "not_checked"
+    return public
 
 
 # Public research library: intentionally has no Basic Auth dependency.
