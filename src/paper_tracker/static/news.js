@@ -75,7 +75,7 @@ async function loadNews() {
       loaded = true;
     }
     if (!data.items.length) {
-      $("newsList").innerHTML = '<div class="empty">暂无匹配资讯。可调整筛选条件，或在管理员页面手动刷新。</div>';
+      $("newsList").innerHTML = '<div class="empty">暂无匹配资讯。调整筛选条件，或在管理页面执行每日综合分析以刷新资讯。</div>';
       return;
     }
     $("newsList").innerHTML = data.items.map(item => {
