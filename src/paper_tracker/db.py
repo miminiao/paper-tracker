@@ -323,11 +323,16 @@ def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
     return {"inserted": inserted, "updated": updated}
 
 
+NEWS_RELEVANT_CATEGORIES = (
+    "CAD × AI", "CAD 产业动态", "三维几何与 CAD 相关 AI", "三维几何与工程设计",
+)
+
+
 def list_news(
     page: int = 1, page_size: int = 30, query: str = "", category: str = "",
 ) -> dict[str, Any]:
-    clauses = []
-    params: list[Any] = []
+    clauses = ["category IN (" + ",".join("?" for _ in NEWS_RELEVANT_CATEGORIES) + ")"]
+    params: list[Any] = list(NEWS_RELEVANT_CATEGORIES)
     if query:
         clauses.append("(title LIKE ? OR summary LIKE ? OR source_names_json LIKE ?)")
         term = "%" + query + "%"
@@ -335,7 +340,7 @@ def list_news(
     if category:
         clauses.append("category=?")
         params.append(category)
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    where = " WHERE " + " AND ".join(clauses)
     offset = (page - 1) * page_size
     with connect() as conn:
         total = conn.execute("SELECT COUNT(*) AS n FROM news_items" + where, params).fetchone()["n"]
@@ -351,7 +356,10 @@ def list_news(
             [*params, page_size, offset],
         ).fetchall()
         categories = conn.execute(
-            "SELECT category,COUNT(*) AS total FROM news_items GROUP BY category ORDER BY total DESC,category"
+            "SELECT category,COUNT(*) AS total FROM news_items WHERE category IN ("
+            + ",".join("?" for _ in NEWS_RELEVANT_CATEGORIES)
+            + ") GROUP BY category ORDER BY total DESC,category",
+            list(NEWS_RELEVANT_CATEGORIES),
         ).fetchall()
     result = []
     for row in rows:
@@ -366,18 +374,18 @@ def list_news(
     }
 
 
-
-
 def get_recent_news_for_ai(limit: int = 80, lookback_hours: int = 36) -> list[dict[str, Any]]:
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=max(1, min(168, lookback_hours)))).isoformat()
+    placeholders = ",".join("?" for _ in NEWS_RELEVANT_CATEGORIES)
     with connect() as conn:
         rows = conn.execute(
             """SELECT id,url,title,summary,source_names_json,published_at,category,
                       relevance_score,mention_count
                FROM news_items
-               WHERE (published_at>=? OR (published_at='' AND last_seen_at>=?))
+               WHERE category IN (""" + placeholders + """)
+                 AND (published_at>=? OR (published_at='' AND last_seen_at>=?))
                ORDER BY relevance_score DESC,published_at DESC,last_seen_at DESC LIMIT ?""",
-            (cutoff, cutoff, max(1, min(300, limit))),
+            [*NEWS_RELEVANT_CATEGORIES, cutoff, cutoff, max(1, min(300, limit))],
         ).fetchall()
     result = []
     for row in rows:
