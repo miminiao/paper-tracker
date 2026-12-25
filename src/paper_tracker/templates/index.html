@@ -8,7 +8,7 @@
 <body>
   <header class="topbar">
     <div><div class="eyebrow">RESEARCH INTELLIGENCE</div><h1>Paper Tracker</h1><p>CAD + AI 研究情报中心</p></div>
-    <div class="top-meta"><span class="live-dot"></span><span id="timezoneLabel">加载中…</span> <a class="button secondary" href="/library">普通用户视图</a> <a class="button secondary" href="/knowledge-graph">知识图谱</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="timezoneLabel">加载中…</span> <a class="button secondary" href="/library">普通用户视图</a> <a class="button secondary" href="/knowledge-graph">知识图谱</a> <a class="button secondary" href="/news">热点资讯</a></div>
   </header>
   <main class="container">
     <section class="stats-grid" id="stats">
@@ -36,6 +36,10 @@
         <div class="switch-card">
           <span class="switch-copy"><strong>立即推送</strong><small>立即发送当前到期的待推送消息；即使关闭每日自动推送，也可手动执行。</small></span>
           <button class="button primary" type="button" id="pushNowButton">立即推送</button>
+        </div>
+        <div class="switch-card">
+          <span class="switch-copy"><strong>刷新热点资讯</strong><small>立即拉取已配置的 CAD 厂商与 AI 研究机构 RSS/Atom 源，进行去重和相关度排序。</small></span>
+          <button class="button primary" type="button" id="newsRefreshButton">刷新资讯</button>
         </div>
       </div>
       <div id="manualActionFeedback" class="feedback" aria-live="polite"></div>
