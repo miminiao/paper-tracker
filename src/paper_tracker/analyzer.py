@@ -2,6 +2,7 @@ import json
 import os
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 from openai import OpenAI
 
@@ -21,6 +22,52 @@ P0=9-10，P1=7-8，P2=5-6，低于5为“不推送”。不要仅因出现 CAD�
 
 
 RESOURCE_STATUSES = {"found", "mentioned_no_link", "not_mentioned", "uncertain"}
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def configured_llm_provider() -> str:
+    """Resolve the provider-specific request extension for the configured endpoint."""
+    provider = os.getenv("LLM_PROVIDER", "auto").strip().lower() or "auto"
+    allowed = {"auto", "deepseek", "qwen", "qwen-vllm", "openai-compatible"}
+    if provider not in allowed:
+        raise ValueError(
+            "LLM_PROVIDER must be auto, deepseek, qwen, qwen-vllm, or openai-compatible"
+        )
+    if provider != "auto":
+        return provider
+
+    base_url = os.getenv("OPENAI_API_BASE_URL", "").strip()
+    model = os.getenv("OPENAI_API_MODEL", "").strip().lower()
+    hostname = (urlparse(base_url).hostname or "").lower() if base_url else ""
+    if "dashscope" in hostname or model.startswith("qwen"):
+        return "qwen"
+    if "deepseek" in hostname or model.startswith("deepseek"):
+        return "deepseek"
+    return "openai-compatible"
+
+
+def thinking_request_options() -> dict[str, Any]:
+    """Return the thinking switch in the syntax expected by the selected provider.
+
+    Thinking is disabled by default to preserve the previous application behavior.
+    Set LLM_THINKING_ENABLED=1 to enable it for models that support the switch.
+    """
+    provider = configured_llm_provider()
+    enabled = _env_bool("LLM_THINKING_ENABLED", False)
+    if provider == "deepseek":
+        return {"extra_body": {"thinking": {"type": "enabled" if enabled else "disabled"}}}
+    if provider == "qwen":
+        return {"extra_body": {"enable_thinking": enabled}}
+    if provider == "qwen-vllm":
+        return {"extra_body": {"chat_template_kwargs": {"enable_thinking": enabled}}}
+    # Unknown OpenAI-compatible servers may reject vendor-specific extensions.
+    return {}
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
@@ -112,7 +159,7 @@ def analyze_resource_check_batch(
         temperature=0.1,
         max_tokens=4096,
         response_format={"type": "json_object"},
-        extra_body={"thinking": {"type": "disabled"}},
+        **thinking_request_options(),
         messages=[
             {"role": "system", "content": RESOURCE_CHECK_PROMPT},
             {"role": "user", "content": "请逐篇核查以下论文的开源代码和数据集线索：\n" + json.dumps(compact, ensure_ascii=False)},
