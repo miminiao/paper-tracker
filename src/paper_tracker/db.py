@@ -141,10 +141,26 @@ def init_db() -> None:
         category TEXT NOT NULL DEFAULT '',
         relevance_score INTEGER NOT NULL DEFAULT 0,
         mention_count INTEGER NOT NULL DEFAULT 1,
+        ai_cluster_id TEXT NOT NULL DEFAULT '',
+        ai_cluster_label TEXT NOT NULL DEFAULT '',
+        ai_cluster_summary TEXT NOT NULL DEFAULT '',
+        ai_analysis_at TEXT NOT NULL DEFAULT '',
         first_seen_at TEXT NOT NULL,
         last_seen_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_news_rank ON news_items(relevance_score DESC,published_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_news_cluster ON news_items(ai_cluster_id,published_at DESC);
+    CREATE TABLE IF NOT EXISTS news_digests (
+        date_key TEXT PRIMARY KEY,
+        overview TEXT NOT NULL DEFAULT '',
+        clusters_json TEXT NOT NULL DEFAULT '[]',
+        signals_json TEXT NOT NULL DEFAULT '[]',
+        watch_items_json TEXT NOT NULL DEFAULT '[]',
+        cad_implications_json TEXT NOT NULL DEFAULT '[]',
+        model TEXT NOT NULL DEFAULT '',
+        article_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
     """
     with connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -169,6 +185,16 @@ def init_db() -> None:
                 "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,?,?)",
                 (key, value, stamp),
             )
+        news_columns = {row["name"] for row in conn.execute("PRAGMA table_info(news_items)").fetchall()}
+        news_migrations = {
+            "ai_cluster_id": "TEXT NOT NULL DEFAULT ''",
+            "ai_cluster_label": "TEXT NOT NULL DEFAULT ''",
+            "ai_cluster_summary": "TEXT NOT NULL DEFAULT ''",
+            "ai_analysis_at": "TEXT NOT NULL DEFAULT ''",
+        }
+        for column, declaration in news_migrations.items():
+            if column not in news_columns:
+                conn.execute(f"ALTER TABLE news_items ADD COLUMN {column} {declaration}")
     rebuild_knowledge_graph()
 
 
@@ -276,6 +302,157 @@ def list_news(
         "pages": (total + page_size - 1) // page_size,
         "categories": [{"category": row["category"], "total": row["total"]} for row in categories],
     }
+
+
+
+
+def get_papers_needing_resource_check(limit: int = 5000) -> list[dict[str, Any]]:
+    """Return analysed papers whose open-resource fields still need a first pass."""
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT p.*,a.score,a.priority,a.topic_tags_json,a.code_status,a.code_resources_json,
+                      a.dataset_status,a.dataset_resources_json,a.resource_check_scope,
+                      a.model,a.analysis_source,a.analyzed_at
+               FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id
+               WHERE a.code_status='not_checked' OR a.dataset_status='not_checked'
+               ORDER BY p.published_at DESC LIMIT ?""",
+            (max(1, min(10000, limit)),),
+        ).fetchall()
+    return [_paper_from_row(row) for row in rows]
+
+
+def update_paper_comments(comments: dict[str, str]) -> int:
+    """Refresh author comments without overwriting stored matching-query metadata."""
+    if not comments:
+        return 0
+    with connect() as conn:
+        conn.executemany(
+            "UPDATE papers SET comment=?,last_seen_at=? WHERE arxiv_id=?",
+            [(str(comment or "")[:3000], now_iso(), arxiv_id) for arxiv_id, comment in comments.items()],
+        )
+        return conn.total_changes
+
+
+def save_resource_check(arxiv_id: str, item: dict[str, Any]) -> None:
+    """Update only resource-check fields; preserve the original paper scoring and analysis."""
+    with connect() as conn:
+        conn.execute(
+            """UPDATE analyses SET code_status=?,code_resources_json=?,dataset_status=?,
+               dataset_resources_json=?,resource_check_scope=? WHERE arxiv_id=?""",
+            (
+                str(item.get("code_status", "uncertain")),
+                json.dumps(item.get("code_resources", []), ensure_ascii=False),
+                str(item.get("dataset_status", "uncertain")),
+                json.dumps(item.get("dataset_resources", []), ensure_ascii=False),
+                str(item.get("resource_check_scope", "arxiv_metadata")),
+                arxiv_id,
+            ),
+        )
+        row = conn.execute(
+            """SELECT p.title,p.url,a.topic_tags_json,a.code_resources_json,a.dataset_resources_json
+               FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id WHERE p.arxiv_id=?""",
+            (arxiv_id,),
+        ).fetchone()
+        if row:
+            _sync_knowledge_graph_conn(
+                conn, arxiv_id, row["title"], row["url"],
+                {
+                    "topic_tags": json.loads(row["topic_tags_json"] or "[]"),
+                    "code_resources": json.loads(row["code_resources_json"] or "[]"),
+                    "dataset_resources": json.loads(row["dataset_resources_json"] or "[]"),
+                },
+            )
+
+
+def get_recent_news_for_ai(limit: int = 80, lookback_hours: int = 36) -> list[dict[str, Any]]:
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=max(1, min(168, lookback_hours)))).isoformat()
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id,url,title,summary,source_names_json,published_at,category,
+                      relevance_score,mention_count
+               FROM news_items
+               WHERE (published_at>=? OR (published_at='' AND last_seen_at>=?))
+               ORDER BY relevance_score DESC,published_at DESC,last_seen_at DESC LIMIT ?""",
+            (cutoff, cutoff, max(1, min(300, limit))),
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["source_names"] = json.loads(item.pop("source_names_json") or "[]")
+        result.append(item)
+    return result
+
+
+def save_news_digest(
+    date_key: str,
+    digest: dict[str, Any],
+    model: str,
+    article_count: int,
+) -> None:
+    stamp = now_iso()
+    clusters = digest.get("clusters") if isinstance(digest.get("clusters"), list) else []
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            """INSERT INTO news_digests(
+                 date_key,overview,clusters_json,signals_json,watch_items_json,
+                 cad_implications_json,model,article_count,created_at
+               ) VALUES(?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(date_key) DO UPDATE SET
+                 overview=excluded.overview,clusters_json=excluded.clusters_json,
+                 signals_json=excluded.signals_json,watch_items_json=excluded.watch_items_json,
+                 cad_implications_json=excluded.cad_implications_json,model=excluded.model,
+                 article_count=excluded.article_count,created_at=excluded.created_at""",
+            (
+                date_key, str(digest.get("overview") or ""),
+                json.dumps(clusters, ensure_ascii=False),
+                json.dumps(digest.get("signals") or [], ensure_ascii=False),
+                json.dumps(digest.get("watch_items") or [], ensure_ascii=False),
+                json.dumps(digest.get("cad_implications") or [], ensure_ascii=False),
+                model, max(0, int(article_count)), stamp,
+            ),
+        )
+        for cluster in clusters:
+            if not isinstance(cluster, dict):
+                continue
+            cluster_id = str(cluster.get("id") or "")[:80]
+            label = str(cluster.get("label") or "")[:120]
+            summary = str(cluster.get("summary") or "")[:1200]
+            for article_id in cluster.get("article_ids") or []:
+                try:
+                    article_id = int(article_id)
+                except (TypeError, ValueError):
+                    continue
+                conn.execute(
+                    """UPDATE news_items SET ai_cluster_id=?,ai_cluster_label=?,
+                       ai_cluster_summary=?,ai_analysis_at=? WHERE id=?""",
+                    (cluster_id, label, summary, stamp, article_id),
+                )
+        conn.commit()
+
+
+def _digest_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    for source, target in (
+        ("clusters_json", "clusters"),
+        ("signals_json", "signals"),
+        ("watch_items_json", "watch_items"),
+        ("cad_implications_json", "cad_implications"),
+    ):
+        item[target] = json.loads(item.pop(source) or "[]")
+    return item
+
+
+def get_news_digest(date_key: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM news_digests WHERE date_key=?", (date_key,)).fetchone()
+    return _digest_from_row(row) if row else None
+
+
+def get_latest_news_digest() -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM news_digests ORDER BY date_key DESC LIMIT 1").fetchone()
+    return _digest_from_row(row) if row else None
 
 
 def get_setting(key: str, default: str = "") -> str:
