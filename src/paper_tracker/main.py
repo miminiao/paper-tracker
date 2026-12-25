@@ -77,6 +77,8 @@ def process_one_job() -> None:
     try:
         if job["kind"] in {"daily_analysis", "backfill"}:
             message = service.run_analysis_job(job)
+        elif job["kind"] == "manual_collect_analyze":
+            message = service.run_manual_collect_analyze_job(job)
         elif job["kind"] == "manual_fetch":
             message = service.run_fetch_job(job)
         elif job["kind"] == "manual_analysis":
@@ -300,27 +302,15 @@ async def api_create_backfill(payload: BackfillRequest):
     return {"job_id": job_id, "status": "pending", "message": "已加入历史补跑队列；该任务只分析入库，不会触发推送。"}
 
 
-@admin.post("/api/actions/fetch", status_code=202)
-async def api_trigger_fetch():
-    job_id = db.create_job_if_not_active("manual_fetch", {})
+@admin.post("/api/actions/collect-analyze", status_code=202)
+async def api_trigger_collect_analyze():
+    job_id = db.create_job_if_not_active("manual_collect_analyze", {})
     if job_id is None:
-        raise HTTPException(status_code=409, detail="立即抓取任务已在队列中或正在运行")
+        raise HTTPException(status_code=409, detail="立即抓取并分析任务已在队列中或正在运行")
     return {
         "job_id": job_id,
         "status": "pending",
-        "message": f"已加入立即抓取队列：抓取最近 {service.daily_fetch_days()} 天论文元数据，不调用 AI 分析。",
-    }
-
-
-@admin.post("/api/actions/analyze", status_code=202)
-async def api_trigger_analysis():
-    job_id = db.create_job_if_not_active("manual_analysis", {})
-    if job_id is None:
-        raise HTTPException(status_code=409, detail="立即分析任务已在队列中或正在运行")
-    return {
-        "job_id": job_id,
-        "status": "pending",
-        "message": "已加入立即分析队列：分析论文库内所有待分析论文，合格结果按推送开关处理。",
+        "message": f"已加入立即抓取并分析队列：先抓取最近 {service.daily_fetch_days()} 天论文，再分析论文库内所有待分析论文；合格结果按每日推送开关处理。",
     }
 
 
