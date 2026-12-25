@@ -110,6 +110,43 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(set(article["source_names"]), {"Source A", "Source B"})
         self.assertIn("longer summary", article["summary"])
         self.assertGreaterEqual(article["hot_score"], article["relevance_score"])
+        db.save_news_digest("2026-12-25", {
+            "overview": "A major AI trend.",
+            "article_ids": [article["id"]],
+            "clusters": [{
+                "id": "frontier-ai", "label": "Frontier AI",
+                "summary": "Model releases and reasoning improvements.",
+                "article_ids": [article["id"]],
+            }],
+            "signals": [{"title": "Model update", "summary": "Evidence-backed signal.", "article_ids": [article["id"]]}],
+            "watch_items": ["Watch model adoption."],
+            "cad_implications": [],
+        }, "test-model", 1)
+        digest = db.get_latest_news_digest()
+        self.assertEqual(digest["date_key"], "2026-12-25")
+        self.assertEqual(digest["clusters"][0]["articles"][0]["id"], article["id"])
+        with db.connect() as conn:
+            tagged = conn.execute("SELECT ai_cluster_id FROM news_items WHERE id=?", (article["id"],)).fetchone()
+        self.assertEqual(tagged["ai_cluster_id"], "frontier-ai")
+
+    def test_resource_check_queue_selects_legacy_analysis_and_preserves_scores(self):
+        item = self.sample_analysis()
+        db.save_analysis("2401.00001", item, "test-model", "daily")
+        pending = db.get_papers_needing_resource_check()
+        self.assertEqual([paper["arxiv_id"] for paper in pending], ["2401.00001"])
+        before_score = db.get_paper("2401.00001")["score"]
+        db.save_resource_check("2401.00001", {
+            "code_status": "found",
+            "code_resources": [{"name": "Source", "url": "https://github.com/example/source", "evidence": "Source URL"}],
+            "dataset_status": "not_mentioned",
+            "dataset_resources": [],
+            "resource_check_scope": "arxiv_metadata",
+        })
+        after = db.get_paper("2401.00001")
+        self.assertEqual(after["score"], before_score)
+        self.assertEqual(after["code_status"], "found")
+        self.assertEqual(after["dataset_status"], "not_mentioned")
+        self.assertEqual(db.get_papers_needing_resource_check(), [])
 
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
