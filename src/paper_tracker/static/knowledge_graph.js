@@ -26,6 +26,7 @@ function detail(n){
 }
 function setView(){const g=$("graphViewport");if(g)g.setAttribute("transform","translate("+view.x+" "+view.y+") scale("+view.scale+")");}
 function zoomAt(x,y,factor){const next=Math.max(.25,Math.min(3.5,view.scale*factor));const ratio=next/view.scale;view.x=x-(x-view.x)*ratio;view.y=y-(y-view.y)*ratio;view.scale=next;setView();}
+function svgPoint(svg,clientX,clientY){const p=svg.createSVGPoint();p.x=clientX;p.y=clientY;return p.matrixTransform(svg.getScreenCTM().inverse());}
 function render(){
  const q=$("graphSearch").value.trim().toLocaleLowerCase();let nodes=data.nodes.filter(n=>enabled.has(n.type));
  if(q){const hits=new Set(nodes.filter(n=>(n.name||"").toLocaleLowerCase().includes(q)||(n.id||"").toLocaleLowerCase().includes(q)).map(n=>n.id)),keep=new Set(hits);for(const e of data.edges){if(hits.has(e.source_id))keep.add(e.target_id);if(hits.has(e.target_id))keep.add(e.source_id);}nodes=nodes.filter(n=>keep.has(n.id));}
@@ -45,14 +46,14 @@ function render(){
  for(const e of edges){const path=el("path",{class:"kg-edge "+(byId.get(e.target_id)?.type||"topic"),"marker-end":"url(#arrow-"+(byId.get(e.target_id)?.type||"topic")+")"}),tip=el("title");tip.textContent=(RELATIONS[e.relation]||e.relation)+(e.evidence?" · "+e.evidence:"");path.append(tip);edgeLayer.append(path);edgeEls.push({path,e});}
  for(const n of nodes){const g=el("g",{class:"kg-node "+n.type,tabindex:"0",role:"button"});g.dataset.nodeId=n.id;g.append(el("circle",{r:radius(n),fill:COLORS[n.type]||"#888"}));if(n.type==="paper")g.append(el("circle",{r:radius(n)+5,class:"kg-halo"}));const label=el("text",{x:radius(n)+7,y:4});label.textContent=(n.name||n.id).length>34?(n.name||n.id).slice(0,33)+"…":(n.name||n.id);g.append(label);const tip=el("title");tip.textContent=n.name||n.id;g.append(tip);g.addEventListener("click",()=>detail(n));g.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();detail(n);}});nodeLayer.append(g);nodeEls.set(n.id,g);}
  let drag=null,pan=null;
- nodeLayer.addEventListener("pointerdown",ev=>{const g=ev.target.closest(".kg-node");if(!g)return;const p=positions.get(g.dataset.nodeId);if(!p)return;drag={p,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY};p.fx=p.x;p.fy=p.y;g.setPointerCapture(ev.pointerId);if(!frameId)frameId=requestAnimationFrame(step);ev.stopPropagation();});
- nodeLayer.addEventListener("pointermove",ev=>{if(!drag||drag.pointer!==ev.pointerId)return;const rect=svg.getBoundingClientRect(),dx=(ev.clientX-drag.x)*W/rect.width/view.scale,dy=(ev.clientY-drag.y)*H/rect.height/view.scale;drag.p.x+=dx;drag.p.y+=dy;drag.p.fx=drag.p.x;drag.p.fy=drag.p.y;drag.x=ev.clientX;drag.y=ev.clientY;if(!frameId)frameId=requestAnimationFrame(step);});
+ nodeLayer.addEventListener("pointerdown",ev=>{const g=ev.target.closest(".kg-node");if(!g)return;const p=positions.get(g.dataset.nodeId);if(!p)return;const point=svgPoint(svg,ev.clientX,ev.clientY);drag={p,pointer:ev.pointerId,x:point.x,y:point.y};p.fx=p.x;p.fy=p.y;g.setPointerCapture(ev.pointerId);if(!frameId)frameId=requestAnimationFrame(step);ev.stopPropagation();});
+ nodeLayer.addEventListener("pointermove",ev=>{if(!drag||drag.pointer!==ev.pointerId)return;const point=svgPoint(svg,ev.clientX,ev.clientY),dx=(point.x-drag.x)/view.scale,dy=(point.y-drag.y)/view.scale;drag.p.x+=dx;drag.p.y+=dy;drag.p.fx=drag.p.x;drag.p.fy=drag.p.y;drag.x=point.x;drag.y=point.y;if(!frameId)frameId=requestAnimationFrame(step);});
  const endNodeDrag=ev=>{if(drag&&drag.pointer===ev.pointerId){drag.p.fx=null;drag.p.fy=null;drag=null;if(!frameId)frameId=requestAnimationFrame(step);}};
  nodeLayer.addEventListener("pointerup",endNodeDrag);nodeLayer.addEventListener("pointercancel",endNodeDrag);
- svg.addEventListener("pointerdown",ev=>{if(ev.target.closest(".kg-node"))return;pan={pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,bx:view.x,by:view.y};svg.setPointerCapture(ev.pointerId);});
- svg.addEventListener("pointermove",ev=>{if(!pan||pan.pointer!==ev.pointerId)return;const rect=svg.getBoundingClientRect();view.x=pan.bx+(ev.clientX-pan.x)*W/rect.width;view.y=pan.by+(ev.clientY-pan.y)*H/rect.height;setView();});
+ svg.addEventListener("pointerdown",ev=>{if(ev.target.closest(".kg-node"))return;const point=svgPoint(svg,ev.clientX,ev.clientY);pan={pointer:ev.pointerId,x:point.x,y:point.y,bx:view.x,by:view.y};svg.setPointerCapture(ev.pointerId);});
+ svg.addEventListener("pointermove",ev=>{if(!pan||pan.pointer!==ev.pointerId)return;const point=svgPoint(svg,ev.clientX,ev.clientY);view.x=pan.bx+point.x-pan.x;view.y=pan.by+point.y-pan.y;setView();});
  const endPan=ev=>{if(pan&&pan.pointer===ev.pointerId)pan=null;};svg.addEventListener("pointerup",endPan);svg.addEventListener("pointercancel",endPan);
- svg.addEventListener("wheel",ev=>{ev.preventDefault();const rect=svg.getBoundingClientRect(),x=(ev.clientX-rect.left)*W/rect.width,y=(ev.clientY-rect.top)*H/rect.height;zoomAt(x,y,ev.deltaY<0?1.12:1/1.12);},{passive:false});
+ svg.addEventListener("wheel",ev=>{ev.preventDefault();const point=svgPoint(svg,ev.clientX,ev.clientY);zoomAt(point.x,point.y,ev.deltaY<0?1.12:1/1.12);},{passive:false});
  canvas.append(svg);view={x:0,y:0,scale:1};setView();
  let tick=0;function step(){const ps=[...positions.values()],alpha=Math.max(.025,1-tick/230);
   for(let i=0;i<ps.length;i++){const a=ps[i];if(a.fx!==null)continue;let fx=(W/2-a.x)*.0018,fy=(H/2-a.y)*.0018;
