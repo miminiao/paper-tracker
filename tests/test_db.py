@@ -57,6 +57,27 @@ class DatabaseTests(unittest.TestCase):
         future = "2999-01-01T00:00:00+00:00"
         self.assertEqual(db.get_qualified_analyses(["2401.00001"], 5, future), [])
 
+    def test_knowledge_graph_connects_papers_to_topics_and_resources(self):
+        item = self.sample_analysis()
+        item.update({
+            "code_status": "found",
+            "code_resources": [{"name": "Official code", "url": "https://github.com/example/project", "evidence": "code URL"}],
+            "dataset_status": "found",
+            "dataset_resources": [{"name": "CAD benchmark", "url": "https://example.org/dataset", "evidence": "dataset URL"}],
+            "resource_check_scope": "arxiv_metadata",
+        })
+        db.save_analysis("2401.00001", item, "test-model", "daily")
+        graph = db.get_knowledge_graph()
+        types = {node["type"] for node in graph["nodes"]}
+        relations = {edge["relation"] for edge in graph["edges"]}
+        self.assertIn("paper", types)
+        self.assertIn("topic", types)
+        self.assertIn("code", types)
+        self.assertIn("dataset", types)
+        self.assertIn("about_topic", relations)
+        self.assertIn("has_code", relations)
+        self.assertIn("uses_dataset", relations)
+
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
         item.update({
