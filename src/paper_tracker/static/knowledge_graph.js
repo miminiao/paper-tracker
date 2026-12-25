@@ -75,6 +75,7 @@ function render(){
   const rings=new Map();for(const n of nodes){if(n.id===nodeId)continue;const level=levels.get(n.id)??4;if(!rings.has(level))rings.set(level,[]);rings.get(level).push(n.id);}
   for(const [level,idsInRing] of rings){const r=135+Math.min(level,4)*145;idsInRing.forEach((id,i)=>{const angle=(2*Math.PI*i/idsInRing.length)+(level%2)*.22,p=positions.get(id);p.x=W/2+Math.cos(angle)*r;p.y=H/2+Math.sin(angle)*r;});}
   root.x=W/2;root.y=H/2;root.fx=W/2;root.fy=H/2;
+  view.x=W/2*(1-view.scale);view.y=H/2*(1-view.scale);setView();
   tick=0;if(frameId)cancelAnimationFrame(frameId);frameId=requestAnimationFrame(step);
  };
  fitCurrentGraph=()=>{
