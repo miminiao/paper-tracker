@@ -69,13 +69,15 @@ async function loadPapers() {
       + '<td>'+priorityPill(p.priority)+'</td><td>'+analysis+'</td></tr>';
   }).join("");
 }
-async function loadJobs() {
-  const data = await api("/api/jobs?limit=60");
-  const analysisKinds = new Set(["daily_analysis","manual_collect_analyze","manual_analysis","manual_fetch","backfill"]);
-  const items = data.items.filter(j => analysisKinds.has(j.kind));
-  if (!items.length) { $("jobList").innerHTML = '<div class="empty">暂无分析任务记录</div>'; return; }
-  const titles = {backfill:"历史补跑",daily_analysis:"每日分析",manual_collect_analyze:"立即抓取并分析",manual_fetch:"立即抓取",manual_analysis:"立即分析"};
-  $("jobList").innerHTML = items.slice(0,16).map(j => {
+function renderJobRecords(items, emptyLabel) {
+  if (!items.length) return '<div class="empty">'+emptyLabel+'</div>';
+  const titles = {
+    backfill:"历史补跑",daily_analysis:"每日分析",
+    manual_collect_analyze:"立即抓取并分析",manual_fetch:"立即抓取",
+    manual_analysis:"立即分析",resource_check:"历史开源资源补查",
+    news_refresh:"刷新热点资讯",news_digest:"生成 AI 趋势简报"
+  };
+  return items.slice(0,16).map(j => {
     const pct = j.progress_total ? Math.round(j.progress_current/j.progress_total*100) : 0;
     const title = (titles[j.kind] || j.kind) + " #" + j.id;
     const progress = j.progress_total ? " · " + pct + "% (" + j.progress_current + "/" + j.progress_total + ")" : "";
@@ -84,6 +86,17 @@ async function loadJobs() {
     return '<div class="record"><div class="record-top"><strong>'+esc(title)+'</strong>'+priorityPill(j.status)+'</div>'
       + '<small>'+esc(j.message||"")+progress+'</small><small>'+esc(formatBeijingTime(j.finished_at||j.started_at||j.created_at))+'（北京时间）</small>'+error+retry+'</div>';
   }).join("");
+}
+async function loadJobs() {
+  const data = await api("/api/jobs?limit=80");
+  const analysisKinds = new Set(["daily_analysis","manual_collect_analyze","manual_analysis","manual_fetch","backfill"]);
+  const toolKinds = new Set(["resource_check","news_refresh","news_digest"]);
+  $("jobList").innerHTML = renderJobRecords(
+    data.items.filter(j => analysisKinds.has(j.kind)), "暂无分析任务记录"
+  );
+  $("toolJobList").innerHTML = renderJobRecords(
+    data.items.filter(j => toolKinds.has(j.kind)), "暂无辅助任务记录"
+  );
   document.querySelectorAll("[data-retry-job]").forEach(button => button.addEventListener("click", async () => {
     try { await api("/api/jobs/"+button.dataset.retryJob+"/retry",{method:"POST"}); await loadJobs(); }
     catch(e) { alert(e.message); }
