@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from paper_tracker import db, service
+from paper_tracker import analyzer, db, service
 
 
 class ServiceTests(unittest.TestCase):
@@ -135,6 +135,34 @@ class ServiceTests(unittest.TestCase):
         message = service.run_pending_analysis_job({"id": 103, "kind": "manual_analysis", "payload": {}})
         self.assertIn("没有待分析论文", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
+
+    def test_resource_extraction_rejects_urls_not_present_in_arxiv_metadata(self):
+        paper = {
+            "title": "A CAD benchmark",
+            "abstract": "We release code at https://github.com/lab/cad-code.",
+            "comment": "Dataset details are described in the paper.",
+        }
+        item = {
+            "code_status": "found",
+            "code_resources": [{"name": "Official code", "url": "https://github.com/other/fake", "evidence": "We release code"}],
+            "dataset_status": "mentioned_no_link",
+            "dataset_resources": [{"name": "CAD benchmark", "url": "", "evidence": "A CAD benchmark"}],
+        }
+        validated = analyzer.validate_resource_fields(item, paper)
+        self.assertEqual(validated["code_status"], "uncertain")
+        self.assertEqual(validated["code_resources"], [])
+        self.assertEqual(validated["dataset_status"], "mentioned_no_link")
+        self.assertEqual(validated["dataset_resources"][0]["name"], "CAD benchmark")
+
+    def test_resource_extraction_accepts_only_literal_source_urls(self):
+        paper = {"title": "CAD tool", "abstract": "Code: https://github.com/lab/cad-tool", "comment": ""}
+        item = {
+            "code_status": "found",
+            "code_resources": [{"name": "CAD tool code", "url": "https://github.com/lab/cad-tool", "evidence": "Code: https://github.com/lab/cad-tool"}],
+        }
+        validated = analyzer.validate_resource_fields(item, paper)
+        self.assertEqual(validated["code_status"], "found")
+        self.assertEqual(validated["code_resources"][0]["url"], "https://github.com/lab/cad-tool")
 
     def test_generic_detects_wecom_business_error_even_on_http_200(self):
         response = self.mock_response({
