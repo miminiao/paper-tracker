@@ -94,6 +94,50 @@ class NewsFeedTests(unittest.TestCase):
         self.assertIn("improved reasoning", items[0]["summary"])
         self.assertTrue(items[0]["published_at"].startswith("2026-09-24"))
 
+    def test_deepseek_web_search_results_are_normalized_and_date_filtered(self):
+        response = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {
+                "results": [
+                    {
+                        "title": "A new frontier reasoning model is released",
+                        "url": "https://example.org/reasoning-model",
+                        "summary": "A new AI model with improved reasoning.",
+                        "date": "2026-12-25T08:00:00Z",
+                        "rerank_score": 2.7,
+                        "site_name": "Example Research",
+                    },
+                    {
+                        "title": "An old AI model announcement",
+                        "url": "https://example.org/old-model",
+                        "summary": "AI model from several years ago.",
+                        "date": "2020-01-01T00:00:00Z",
+                    },
+                    {
+                        "title": "Unsafe link should be ignored",
+                        "url": "http://example.org/insecure",
+                        "summary": "AI model update.",
+                    },
+                ]
+            },
+        })()
+        cutoff = news.datetime.now(news.timezone.utc) - news.timedelta(days=2)
+        with patch.object(news.requests, "post", return_value=response) as post:
+            items, error = news._fetch_deepseek_web_search(
+                "latest frontier AI model releases",
+                cutoff,
+                "https://api.deepseek.com",
+                "test-key",
+                8,
+            )
+        self.assertIsNone(error)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["category"], "AI 前沿动态")
+        self.assertEqual(items[0]["source_name"], "Example Research")
+        self.assertIn("after:", post.call_args.kwargs["json"]["query"])
+        self.assertLessEqual(len(post.call_args.kwargs["json"]["query"]), 128)
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer test-key")
+
     def test_newsnow_cache_status_is_accepted(self):
         response = type("Response", (), {
             "raise_for_status": lambda self: None,
