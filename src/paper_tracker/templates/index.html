@@ -17,44 +17,60 @@
       <article class="stat"><span>达到推送阈值</span><strong id="statQualified">—</strong></article>
       <article class="stat"><span>待推送队列</span><strong id="statPending">—</strong></article>
     </section>
+
     <section class="panel">
-      <div class="section-heading"><div><div class="eyebrow">AUTOMATION CONTROL</div><h2>自动任务开关</h2></div><span class="muted" id="scheduleLabel"></span></div>
-      <div class="switch-grid">
-        <label class="switch-card"><span class="switch-copy"><strong>每日自动分析</strong><small>定时从 arXiv 采集论文并调用 DeepSeek 分析；关闭后不再新增每日分析任务。</small></span><input id="analysisToggle" type="checkbox" class="switch"></label>
-        <label class="switch-card"><span class="switch-copy"><strong>每日自动推送</strong><small>控制 outbox 发送。关闭时新日报和失败任务继续留在本地队列，重新开启后自动补发。</small></span><input id="pushToggle" type="checkbox" class="switch"></label>
+      <div class="section-heading">
+        <div><div class="eyebrow">DAILY ANALYSIS</div><h2>每日分析</h2></div>
+        <span class="muted" id="scheduleLabel"></span>
       </div>
-      <p class="hint">两个开关互相独立。关闭推送不会停止分析；历史回填始终不会触发推送。</p>
+      <div class="control-row">
+        <label class="switch-card main-switch-card"><span class="switch-copy"><strong>每日自动分析</strong><small>按设定时间从 arXiv 采集论文并调用 DeepSeek 分析。关闭后不再新增每日分析任务。</small></span><input id="analysisToggle" type="checkbox" class="switch"></label>
+        <div class="action-card"><div class="switch-copy"><strong>立即执行</strong><small>抓取最近配置天数的论文，并分析论文库内所有待分析论文。</small></div><button class="button primary" type="button" id="collectAnalyzeNowButton">立即抓取并分析</button></div>
+      </div>
+      <p class="hint">每日分析与每日推送相互独立；历史补跑只入库，不会触发推送。</p>
       <div id="settingsFeedback" class="feedback" aria-live="polite"></div>
-    </section>
-    <section class="panel">
-      <div class="section-heading"><div><div class="eyebrow">ON-DEMAND ACTIONS</div><h2>手动触发任务</h2></div><span class="pill neutral">后台执行</span></div>
-      <div class="switch-grid">
-        <div class="switch-card">
-          <span class="switch-copy"><strong>立即抓取并分析</strong><small>先抓取最近配置天数的 CAD + AI 论文并写入论文库，再分析论文库内所有待分析论文；合格结果是否发送由每日推送开关控制。</small></span>
-          <button class="button primary" type="button" id="collectAnalyzeNowButton">立即抓取并分析</button>
-        </div>
-        <div class="switch-card">
-          <span class="switch-copy"><strong>立即推送</strong><small>立即发送当前到期的待推送消息；即使关闭每日自动推送，也可手动执行。</small></span>
-          <button class="button primary" type="button" id="pushNowButton">立即推送</button>
-        </div>
-        <div class="switch-card">
-          <span class="switch-copy"><strong>刷新热点资讯</strong><small>立即拉取已配置的 CAD 厂商与 AI 研究机构 RSS/Atom 源，进行去重和相关度排序。</small></span>
-          <button class="button primary" type="button" id="newsRefreshButton">刷新资讯</button>
-        </div>
-        <div class="switch-card">
-          <span class="switch-copy"><strong>补查历史开源资源</strong><small>重新读取 arXiv 作者备注，并为历史论文补查开源代码和数据集；不重新评分，也不触发推送。</small></span>
-          <button class="button primary" type="button" id="resourceCheckButton">开始补查</button>
-        </div>
-        <div class="switch-card">
-          <span class="switch-copy"><strong>生成 AI 趋势简报</strong><small>对近期 CAD 与通用 AI 资讯进行语义聚类，生成重点进展、趋势主题和 CAD 启示。</small></span>
-          <button class="button primary" type="button" id="newsDigestButton">生成简报</button>
-        </div>
-      </div>
+      <div class="subsection-heading"><h3>分析执行日志</h3><button class="button text-button" id="refreshButton">刷新</button></div>
+      <div id="jobList" class="record-list"><div class="empty">正在加载…</div></div>
       <div id="manualActionFeedback" class="feedback" aria-live="polite"></div>
     </section>
+
     <section class="panel">
-      <div class="section-heading"><div><div class="eyebrow">HISTORICAL BACKFILL</div><h2>手动补跑历史论文</h2></div><span class="pill neutral">只入库，不推送</span></div>
-      <p class="muted">选择 arXiv 提交日期范围。系统会检索符合 CAD + AI 主题的论文，只分析数据库中尚未分析的记录，已分析论文自动跳过。</p>
+      <div class="section-heading">
+        <div><div class="eyebrow">DAILY DELIVERY</div><h2>每日推送</h2></div>
+        <span class="muted">推送日志时间统一显示为北京时间（UTC+8）</span>
+      </div>
+      <div class="control-row">
+        <label class="switch-card main-switch-card"><span class="switch-copy"><strong>每日自动推送</strong><small>控制所有已启用 Webhook 的定时发送。关闭后消息保留在队列中；重新开启后继续发送。</small></span><input id="pushToggle" type="checkbox" class="switch"></label>
+        <div class="action-card"><div class="switch-copy"><strong>立即执行</strong><small>立即处理所有已启用 Webhook 的到期推送，不受每日自动推送开关影响。</small></div><button class="button primary" type="button" id="pushNowButton">立即推送全部目标</button></div>
+      </div>
+      <div id="pushSettingsFeedback" class="feedback" aria-live="polite"></div>
+
+      <div class="subsection-heading"><h3>Webhook 配置</h3><span class="muted">可添加多个目标，各自设置格式和启用状态</span></div>
+      <form id="webhookForm" class="webhook-form">
+        <input id="webhookId" type="hidden">
+        <label>名称<input id="webhookName" type="text" maxlength="120" placeholder="例如：研发群 / 飞书机器人" required></label>
+        <label class="webhook-url-field">Webhook URL<input id="webhookUrl" type="url" maxlength="2000" placeholder="https://..." required></label>
+        <label>消息格式<select id="webhookFormat"><option value="generic">Generic JSON</option><option value="feishu">飞书（Feishu）</option><option value="wecom">企业微信（WeCom）</option><option value="welink">WeLink</option></select></label>
+        <label class="webhook-enabled"><input id="webhookEnabled" type="checkbox" checked> 启用该目标</label>
+        <div class="webhook-form-actions"><button class="button primary" type="submit" id="webhookSaveButton">添加 Webhook</button><button class="button secondary" type="button" id="webhookCancelButton" hidden>取消编辑</button></div>
+      </form>
+      <div id="webhookFormFeedback" class="feedback" aria-live="polite"></div>
+      <div id="webhookList" class="webhook-list"><div class="empty">正在加载 Webhook 配置…</div></div>
+
+      <div class="subsection-heading"><h3>推送日志</h3><button class="button text-button" id="refreshPushLogsButton">刷新日志</button></div>
+      <div id="deliveryList" class="record-list"><div class="empty">正在加载推送日志…</div></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><div><div class="eyebrow">TOOLS & BACKFILL</div><h2>辅助任务与历史补跑</h2></div><span class="pill neutral">手动执行</span></div>
+      <div class="tool-grid">
+        <div class="action-card"><div class="switch-copy"><strong>刷新热点资讯</strong><small>刷新已配置的 CAD 厂商、AI 机构和科技媒体资讯。</small></div><button class="button secondary" type="button" id="newsRefreshButton">刷新资讯</button></div>
+        <div class="action-card"><div class="switch-copy"><strong>补查历史开源资源</strong><small>为历史论文补查代码和数据集线索，不重新评分、不触发推送。</small></div><button class="button secondary" type="button" id="resourceCheckButton">开始补查</button></div>
+        <div class="action-card"><div class="switch-copy"><strong>生成 AI 趋势简报</strong><small>对近期 CAD 与通用 AI 资讯进行语义聚类，生成重点信号和趋势简报。</small></div><button class="button secondary" type="button" id="newsDigestButton">生成简报</button></div>
+      </div>
+      <div id="toolActionFeedback" class="feedback" aria-live="polite"></div>
+      <div class="subsection-heading"><h3>手动补跑历史论文</h3><span class="pill neutral">只入库，不推送</span></div>
+      <p class="muted">选择 arXiv 提交日期范围。系统只分析数据库中尚未分析的论文，已分析记录会自动跳过。</p>
       <form id="backfillForm" class="backfill-form">
         <label>开始日期<input id="backfillStart" type="date" required></label>
         <label>结束日期<input id="backfillEnd" type="date" required></label>
@@ -62,6 +78,7 @@
       </form>
       <div id="backfillFeedback" class="feedback" aria-live="polite"></div>
     </section>
+
     <section class="panel">
       <div class="section-heading"><div><div class="eyebrow">PAPER LIBRARY</div><h2>论文库</h2></div><span class="muted" id="paperCount"></span></div>
       <div class="filters">
@@ -73,10 +90,6 @@
       </div>
       <div class="table-wrap"><table><thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>分析状态</th></tr></thead><tbody id="paperRows"><tr><td colspan="5" class="empty">正在加载论文…</td></tr></tbody></table></div>
       <div class="pager"><button class="button secondary" id="prevPage">上一页</button><span id="pageLabel">—</span><button class="button secondary" id="nextPage">下一页</button></div>
-    </section>
-    <section class="two-col">
-      <section class="panel"><div class="section-heading"><div><div class="eyebrow">BACKGROUND TASKS</div><h2>任务记录</h2></div><button class="button text-button" id="refreshButton">刷新</button></div><div id="jobList" class="record-list"><div class="empty">正在加载…</div></div></section>
-      <section class="panel"><div class="section-heading"><div><div class="eyebrow">DELIVERY OUTBOX</div><h2>推送队列</h2></div></div><div id="deliveryList" class="record-list"><div class="empty">正在加载…</div></div></section>
     </section>
     <footer>数据保存在服务器本地 SQLite。建议定期备份 Docker 数据卷。</footer>
   </main>
