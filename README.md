@@ -85,6 +85,13 @@ cp .env.example .env
 - `NEWS_DIGEST_HOUR` / `NEWS_DIGEST_MINUTE`：每日 AI 简报生成时间，按 `APP_TIMEZONE` 解释，默认 09:00。
 - `NEWS_AI_MAX_ITEMS`：每次提交给模型聚类的新闻上限，默认 80，范围 10–150。
 - `NEWS_AI_LOOKBACK_HOURS`：简报回看窗口，默认 36 小时，范围 6–168。
+- `NEWS_WEB_SEARCH_ENABLED`：是否开启 TrendRadar 风格 DeepSeek 联网搜索，默认 0（关闭，避免自动产生额外搜索调用）；启用后随新闻刷新任务执行。
+- `NEWS_WEB_SEARCH_API_BASE_URL`：DeepSeek Search API 根地址，默认 `https://api.deepseek.com`；不带 `/v1`。
+- `NEWS_WEB_SEARCH_API_KEY`：可选，默认复用 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`。
+- `NEWS_WEB_SEARCH_COUNT`：每个搜索主题最多返回条数，默认 8，范围 1–20。
+- `NEWS_WEB_SEARCH_INTERVAL_SECONDS`：主题搜索之间的间隔，默认 2 秒。
+- `NEWS_WEB_SEARCH_FRESHNESS_DAYS`：搜索时间窗口，默认 7 天，范围 1–30。
+- `NEWS_WEB_SEARCH_QUERIES`：可选，分号分隔的自定义搜索主题；留空使用内置通用 AI、Agent、基础设施、机器人/科学发现和 CAD 搜索主题。
 - `RESOURCE_CHECK_MAX_PAPERS`：历史资源补查单次最多处理论文数，默认 5000，范围 1–10000。
 - `RESOURCE_CHECK_BATCH_SIZE`：历史资源补查的 LLM 批次大小，默认 8，范围 1–20。
 
