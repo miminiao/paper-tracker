@@ -259,6 +259,25 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("/library/papers/2401.00002", body["content"]["text"])
         self.assertEqual(len(body["uuid"]), 32)
 
+    def test_deliver_one_uses_configured_target_and_records_success(self):
+        db.upsert_papers([self.paper()])
+        webhook = db.save_webhook(
+            "测试飞书群", "https://example.test/feishu", "feishu", True
+        )
+        db.create_delivery(
+            "daily:target-send-test", self.delivery()["payload"], ["2401.00002"]
+        )
+        response = self.mock_response({"code": 0, "msg": "success"})
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch(
+            "requests.post", return_value=response
+        ) as post:
+            self.assertEqual(service.deliver_one(force=True), "sent")
+        self.assertEqual(post.call_args.args[0], webhook["url"])
+        self.assertIn(str(webhook["id"]), post.call_args.kwargs["headers"]["Idempotency-Key"])
+        logs = db.list_webhook_deliveries()
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["status"], "sent")
+
     def test_supported_formats_reject_unknown_format(self):
         with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}):
             with self.assertRaisesRegex(ValueError, "generic, feishu, wecom, or welink"):
