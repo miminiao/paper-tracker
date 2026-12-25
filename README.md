@@ -105,7 +105,7 @@ LLM_THINKING_ENABLED=0
 - `NEWSNOW_MAX_PER_SOURCE`：每个平台每次最多读取条数，默认 35，范围 1–100。
 - `NEWSNOW_REQUEST_INTERVAL_SECONDS`：NewsNow 平台请求之间的间隔，默认 2 秒；顺序请求以降低共享 API 被限流的概率。
 - `NEWS_AI_MAX_ITEMS`：每日综合分析中提交给模型聚类的新闻上限，默认 80，范围 10–150。
-- `NEWS_AI_LOOKBACK_HOURS`：热点资讯唯一时间窗口配置，默认 36 小时，可设为 1–168 小时。采集、每日语义分析、候选查询和数据库保留清理均使用同一窗口；无发布时间或超过窗口的资讯不入库、不参与简报，超期资讯及旧资讯摘要会在应用启动和每次综合分析时清理。
+- `NEWS_AI_LOOKBACK_HOURS`：热点资讯唯一时间窗口配置，默认 36 小时，可设为 1–168 小时。采集、每日语义分析、候选查询和数据库保留清理均使用同一窗口；无发布时间或超过窗口的资讯不入库、不参与简报，超期资讯及旧资讯摘要会在应用启动、每小时清理任务和每次综合分析时清理。
 - `NEWS_WEB_SEARCH_ENABLED`：是否在每日综合分析中启用 TrendRadar 风格 DeepSeek 联网搜索，默认 0（关闭，避免自动产生额外搜索调用）。
 - `NEWS_WEB_SEARCH_API_BASE_URL`：DeepSeek Search API 根地址，默认 `https://api.deepseek.com`；不带 `/v1`。
 - `NEWS_WEB_SEARCH_API_KEY`：可选，默认复用 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`。
