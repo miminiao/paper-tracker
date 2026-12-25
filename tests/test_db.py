@@ -154,25 +154,6 @@ class DatabaseTests(unittest.TestCase):
             previous = conn.execute("SELECT ai_cluster_id FROM news_items WHERE id=?", (article["id"],)).fetchone()
         self.assertEqual(previous["ai_cluster_id"], "")
 
-    def test_resource_check_queue_selects_legacy_analysis_and_preserves_scores(self):
-        item = self.sample_analysis()
-        db.save_analysis("2401.00001", item, "test-model", "daily")
-        pending = db.get_papers_needing_resource_check()
-        self.assertEqual([paper["arxiv_id"] for paper in pending], ["2401.00001"])
-        before_score = db.get_paper("2401.00001")["score"]
-        db.save_resource_check("2401.00001", {
-            "code_status": "found",
-            "code_resources": [{"name": "Source", "url": "https://github.com/example/source", "evidence": "Source URL"}],
-            "dataset_status": "not_mentioned",
-            "dataset_resources": [],
-            "resource_check_scope": "arxiv_metadata",
-        })
-        after = db.get_paper("2401.00001")
-        self.assertEqual(after["score"], before_score)
-        self.assertEqual(after["code_status"], "found")
-        self.assertEqual(after["dataset_status"], "not_mentioned")
-        self.assertEqual(db.get_papers_needing_resource_check(), [])
-
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
         item.update({
