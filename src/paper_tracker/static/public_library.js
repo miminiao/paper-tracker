@@ -38,15 +38,21 @@ async function loadPapers() {
   $("prevPage").disabled = currentPage<=1;
   $("nextPage").disabled = currentPage>=currentPages;
   if (!data.items.length) {
-    $("paperRows").innerHTML = '<tr><td colspan="5" class="empty">没有找到论文，请调整筛选条件。</td></tr>';
+    $("paperRows").innerHTML = '<tr><td colspan="7" class="empty">没有找到论文，请调整筛选条件。</td></tr>';
     return;
   }
   $("paperRows").innerHTML = data.items.map(p => {
     const summary = p.one_line_summary || p.abstract || "";
     const status = p.analyzed_at ? '<span class="priority-badge">已分析</span>' : '<span class="priority-badge">待分析</span>';
     const priority = p.priority || (p.analyzed_at ? "不推送" : "待分析");
+    const resourcePill = (value) => {
+      const labels = {found:"已发现",mentioned_no_link:"有提及",not_mentioned:"未提及",uncertain:"待确认",not_checked:"未检查"};
+      const cls = value === "found" ? "found" : value === "mentioned_no_link" ? "mentioned" : "";
+      return '<span class="resource-status '+cls+'">'+(labels[value || "not_checked"] || "待确认")+'</span>';
+    };
     return '<tr><td><a class="paper-link" href="/library/papers/'+encodeURIComponent(p.arxiv_id)+'">'+esc(p.title)+'</a><div class="paper-subtitle">'+esc(summary)+'</div></td>'
       +'<td>'+esc((p.published||"").slice(0,10))+'</td><td>'+(p.score==null?"—":esc(p.score+"/10"))+'</td><td>'+priorityPill(priority)+'</td><td>'+status+'</td>'
+      +'<td>'+resourcePill(p.code_status)+'</td><td>'+resourcePill(p.dataset_status)+'</td>'
       +'</tr>';
   }).join("");
 }
