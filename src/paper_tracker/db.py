@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -109,6 +110,25 @@ def init_db() -> None:
         arxiv_id TEXT NOT NULL REFERENCES papers(arxiv_id) ON DELETE CASCADE,
         PRIMARY KEY(delivery_id, arxiv_id)
     );
+    CREATE TABLE IF NOT EXISTS kg_nodes (
+        node_id TEXT PRIMARY KEY,
+        node_type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL DEFAULT '',
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS kg_edges (
+        edge_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id TEXT NOT NULL REFERENCES kg_nodes(node_id) ON DELETE CASCADE,
+        target_id TEXT NOT NULL REFERENCES kg_nodes(node_id) ON DELETE CASCADE,
+        relation TEXT NOT NULL,
+        source_arxiv_id TEXT NOT NULL REFERENCES papers(arxiv_id) ON DELETE CASCADE,
+        evidence TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        UNIQUE(source_id,target_id,relation,source_arxiv_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_kg_edges_source ON kg_edges(source_arxiv_id);
     """
     with connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -133,6 +153,7 @@ def init_db() -> None:
                 "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,?,?)",
                 (key, value, stamp),
             )
+    rebuild_knowledge_graph()
 
 def get_setting(key: str, default: str = "") -> str:
     with connect() as conn:
@@ -173,6 +194,126 @@ def set_analysis_cursor(value: str) -> None:
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
             (value, now_iso()),
         )
+
+
+def _graph_node_id(node_type: str, identity: str) -> str:
+    digest = hashlib.sha256(identity.strip().lower().encode("utf-8")).hexdigest()[:24]
+    return f"{node_type}:{digest}"
+
+
+def _upsert_graph_node(
+    conn: sqlite3.Connection,
+    node_id: str,
+    node_type: str,
+    name: str,
+    url: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    conn.execute(
+        """INSERT INTO kg_nodes(node_id,node_type,name,url,metadata_json,updated_at)
+           VALUES(?,?,?,?,?,?)
+           ON CONFLICT(node_id) DO UPDATE SET
+             name=excluded.name,url=excluded.url,metadata_json=excluded.metadata_json,
+             updated_at=excluded.updated_at""",
+        (node_id, node_type, name[:500], url[:2000], json.dumps(metadata or {}, ensure_ascii=False), now_iso()),
+    )
+
+
+def _sync_knowledge_graph_conn(
+    conn: sqlite3.Connection,
+    arxiv_id: str,
+    title: str,
+    paper_url: str,
+    analysis: dict[str, Any],
+) -> None:
+    paper_node = "paper:" + arxiv_id
+    _upsert_graph_node(conn, paper_node, "paper", title, paper_url, {"arxiv_id": arxiv_id})
+    conn.execute("DELETE FROM kg_edges WHERE source_arxiv_id=?", (arxiv_id,))
+
+    def add_edge(node_id: str, node_type: str, name: str, relation: str, url: str = "", evidence: str = "") -> None:
+        conn.execute(
+            """INSERT INTO kg_edges(source_id,target_id,relation,source_arxiv_id,evidence,updated_at)
+               VALUES(?,?,?,?,?,?)
+               ON CONFLICT(source_id,target_id,relation,source_arxiv_id)
+               DO UPDATE SET evidence=excluded.evidence,updated_at=excluded.updated_at""",
+            (paper_node, node_id, relation, arxiv_id, evidence[:1000], now_iso()),
+        )
+
+    tags = analysis.get("topic_tags") or []
+    if isinstance(tags, list):
+        for tag in tags[:12]:
+            name = str(tag).strip()
+            if not name:
+                continue
+            node_id = _graph_node_id("topic", name)
+            _upsert_graph_node(conn, node_id, "topic", name)
+            add_edge(node_id, "topic", name, "about_topic", evidence="AI 分析主题标签")
+
+    for kind, relation in (("code", "has_code"), ("dataset", "uses_dataset")):
+        resources = analysis.get(f"{kind}_resources") or []
+        if not isinstance(resources, list):
+            continue
+        for resource in resources[:10]:
+            if not isinstance(resource, dict):
+                continue
+            name = str(resource.get("name") or resource.get("url") or "").strip()
+            url = str(resource.get("url") or "").strip()
+            if not name and not url:
+                continue
+            identity = url or name
+            node_id = _graph_node_id(kind, identity)
+            metadata = {"evidence": str(resource.get("evidence") or "")[:1000]}
+            _upsert_graph_node(conn, node_id, kind, name or url, url, metadata)
+            add_edge(node_id, kind, name or url, relation, url, metadata["evidence"])
+
+
+def rebuild_knowledge_graph() -> None:
+    """Rebuild graph links at startup so legacy analyses are represented too."""
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT p.arxiv_id,p.title,p.url,a.topic_tags_json,a.code_resources_json,
+                      a.dataset_resources_json
+               FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id"""
+        ).fetchall()
+        for row in rows:
+            analysis = {
+                "topic_tags": json.loads(row["topic_tags_json"] or "[]"),
+                "code_resources": json.loads(row["code_resources_json"] or "[]"),
+                "dataset_resources": json.loads(row["dataset_resources_json"] or "[]"),
+            }
+            _sync_knowledge_graph_conn(conn, row["arxiv_id"], row["title"], row["url"], analysis)
+
+
+def get_knowledge_graph(limit: int = 160) -> dict[str, Any]:
+    edge_limit = max(1, min(1000, limit * 5))
+    with connect() as conn:
+        edges = conn.execute(
+            """SELECT source_id,target_id,relation,source_arxiv_id,evidence
+               FROM kg_edges ORDER BY updated_at DESC,edge_id DESC LIMIT ?""",
+            (edge_limit,),
+        ).fetchall()
+        node_ids = sorted({row["source_id"] for row in edges} | {row["target_id"] for row in edges})
+        if not node_ids:
+            return {"nodes": [], "edges": [], "counts": {"nodes": 0, "edges": 0}}
+        placeholders = ",".join("?" for _ in node_ids)
+        rows = conn.execute(
+            f"SELECT node_id,node_type,name,url,metadata_json FROM kg_nodes WHERE node_id IN ({placeholders})",
+            node_ids,
+        ).fetchall()
+    nodes = []
+    for row in rows:
+        nodes.append({
+            "id": row["node_id"], "type": row["node_type"], "name": row["name"],
+            "url": row["url"], "metadata": json.loads(row["metadata_json"] or "{}"),
+        })
+    edge_items = [dict(row) for row in edges]
+    return {
+        "nodes": nodes,
+        "edges": edge_items,
+        "counts": {"nodes": len(nodes), "edges": len(edge_items)},
+        "truncated": len(edge_items) >= edge_limit,
+    }
+
 
 def upsert_papers(papers: list[dict[str, Any]]) -> None:
     if not papers:
@@ -279,6 +420,9 @@ def save_analysis(arxiv_id: str, item: dict[str, Any], model: str, source: str) 
                 model, source, now_iso(),
             ),
         )
+        paper_row = conn.execute("SELECT title,url FROM papers WHERE arxiv_id=?", (arxiv_id,)).fetchone()
+        if paper_row:
+            _sync_knowledge_graph_conn(conn, arxiv_id, paper_row["title"], paper_row["url"], item)
 
 def _paper_from_row(row: sqlite3.Row) -> dict[str, Any]:
     item = dict(row)
