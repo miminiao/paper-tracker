@@ -51,6 +51,24 @@ class NewsFeedTests(unittest.TestCase):
                 ("Extra Source", "https://extra.example/feed.xml"),
             ])
 
+    def test_chinese_hotlist_ai_and_cad_terms_are_recognized(self):
+        category, score = news.score_news(
+            "大模型智能体用于机械设计与三维建模",
+            "人工智能系统自动生成参数化 CAD 方案。",
+            "百度热搜",
+        )
+        self.assertEqual(category, "CAD × AI")
+        self.assertGreater(score, 0)
+
+    def test_chinese_general_ai_news_is_recognized_without_cad_terms(self):
+        category, score = news.score_news(
+            "国产大模型发布新一代推理模型",
+            "多模态能力和智能体工具调用取得新进展。",
+            "知乎热榜",
+        )
+        self.assertEqual(category, "AI 前沿动态")
+        self.assertGreater(score, 0)
+
     def test_general_frontier_ai_news_is_included(self):
         category, score = news.score_news(
             "Anthropic introduces a new Claude model",
