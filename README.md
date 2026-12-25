@@ -76,7 +76,8 @@ cp .env.example .env
 - `NEWS_EXTRA_FEEDS`：可选，在内置 RSS 或 `NEWS_FEEDS` 后追加订阅源，格式同上。
 - `NEWS_HTML_SOURCES`：可选，覆盖默认 Anthropic News/Research 官方页面来源；填 `off` 可关闭 HTML 来源。
 - `NEWSNOW_ENABLED`：TrendRadar 风格热榜聚合开关，默认 1。
-- `NEWSNOW_API_URL`：NewsNow API 地址，默认 `https://newsnow.busiyi.world/api/s`。
+- `NEWSNOW_API_URL`：NewsNow API 地址，默认 `https://newsnow.busiyi.world/api/s`；也可指向自托管 NewsNow 实例。
+- `NEWSNOW_LATEST`：是否在请求中附加 TrendRadar 使用的 `latest` 参数，默认 1；遇到共享 API 限流时可关闭。
 - `NEWSNOW_SOURCE_IDS`：逗号或分号分隔的 NewsNow source IDs；默认包含今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。
 - `NEWSNOW_MAX_PER_SOURCE`：每个平台每次最多读取条数，默认 35，范围 1–100。
 - `NEWSNOW_REQUEST_INTERVAL_SECONDS`：NewsNow 平台请求之间的间隔，默认 2 秒；顺序请求以降低共享 API 被限流的概率。
