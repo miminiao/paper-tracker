@@ -25,6 +25,10 @@ function setView(){const g=$("graphViewport");if(g)g.setAttribute("transform","t
 function render(){
  const q=$("graphSearch").value.trim().toLocaleLowerCase();let nodes=data.nodes.filter(n=>enabled.has(n.type));
  if(q){const hits=new Set(nodes.filter(n=>(n.name||"").toLocaleLowerCase().includes(q)||(n.id||"").toLocaleLowerCase().includes(q)).map(n=>n.id)),keep=new Set(hits);for(const e of data.edges){if(hits.has(e.source_id))keep.add(e.target_id);if(hits.has(e.target_id))keep.add(e.source_id);}nodes=nodes.filter(n=>keep.has(n.id));}
+ const degree=new Map();for(const e of data.edges){degree.set(e.source_id,(degree.get(e.source_id)||0)+1);degree.set(e.target_id,(degree.get(e.target_id)||0)+1);}
+ const caps={paper:140,topic:170,code:55,dataset:55},limited=[];
+ for(const type of Object.keys(TYPE_NAMES)){limited.push(...nodes.filter(n=>n.type===type).sort((a,b)=>(degree.get(b.id)||0)-(degree.get(a.id)||0)).slice(0,caps[type]));}
+ nodes=limited;
  const ids=new Set(nodes.map(n=>n.id)),edges=data.edges.filter(e=>ids.has(e.source_id)&&ids.has(e.target_id));
  const canvas=$("graphCanvas");canvas.replaceChildren();nodeEls.clear();edgeEls.length=0;
  if(!nodes.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="没有匹配的节点。可调整搜索词或节点类型筛选。";canvas.append(empty);$("graphCounts").textContent="0 个节点";return;}
