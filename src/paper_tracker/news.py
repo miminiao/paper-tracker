@@ -474,12 +474,11 @@ def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_it
 
 
 DEFAULT_WEB_SEARCH_QUERIES = [
-    "latest frontier AI model releases reasoning multimodal models",
-    "AI agents autonomous coding software engineering latest research releases",
-    "Anthropic Claude OpenAI Google DeepMind DeepSeek product and research updates",
-    "AI chips inference infrastructure training and deployment breakthroughs",
-    "robotics embodied AI scientific discovery and computer use latest progress",
-    "CAD generative design text to CAD 3D modeling geometry AI engineering software",
+    "AI for CAD software natural language parametric modeling design automation",
+    "text-to-CAD text-to-3D generative design B-rep geometry research",
+    "3D geometry processing mesh generation shape reconstruction machine learning",
+    "mechanical engineering design CAE CAM PLM AI automation",
+    "CAD agents engineering design workflows Autodesk SolidWorks CATIA",
 ]
 
 
@@ -547,7 +546,8 @@ def _fetch_deepseek_web_search(
             published = _parse_date(str(raw.get("date") or ""))
             if published and published < cutoff:
                 continue
-            category, score = score_news(title, summary, query)
+            site_name = _clean_text(str(raw.get("site_name") or parsed_url.hostname), 120)
+            category, score = score_news(title, summary, site_name)
             if score <= 0:
                 continue
             try:
@@ -555,7 +555,6 @@ def _fetch_deepseek_web_search(
             except (TypeError, ValueError):
                 rerank_score = 0.0
             score = min(100, score + round(rerank_score / 3.0 * 12))
-            site_name = _clean_text(str(raw.get("site_name") or parsed_url.hostname), 120)
             identity = SPACE_RE.sub(" ", title.casefold()).strip()
             items.append({
                 "title_hash": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
