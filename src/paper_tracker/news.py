@@ -233,7 +233,7 @@ class _AnchorCollector(HTMLParser):
 
 
 _DATE_NEAR_LINK = re.compile(
-    r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{1,2},?\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2}(?:T[^\\s\\"<>]+)?",
+    r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}(?:T[^\s\"<>]+)?",
     re.IGNORECASE,
 )
 
