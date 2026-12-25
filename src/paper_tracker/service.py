@@ -83,9 +83,9 @@ def _make_delivery_payload(items: list[dict[str, Any]], period: str) -> dict[str
 
 
 def _public_base_url() -> str:
-    value = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    value = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").strip().rstrip("/")
     if not value:
-        raise RuntimeError("PUBLIC_BASE_URL is not configured; set it to the public server URL")
+        value = "http://localhost:8000"
     if not value.startswith(("https://", "http://")):
         raise RuntimeError("PUBLIC_BASE_URL must start with https:// or http://")
     return value
