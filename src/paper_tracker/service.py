@@ -310,6 +310,58 @@ def run_manual_collect_analyze_job(job: dict[str, Any]) -> str:
     return f"{fetch_message}\n{analysis_message}"
 
 
+def run_resource_check_job(job: dict[str, Any]) -> str:
+    """Backfill open-source code/dataset checks without rerunning paper scoring or creating deliveries."""
+    job_id = int(job["id"])
+    limit_raw = os.getenv("RESOURCE_CHECK_MAX_PAPERS", "5000").strip() or "5000"
+    batch_raw = os.getenv("RESOURCE_CHECK_BATCH_SIZE", os.getenv("LLM_BATCH_SIZE", "8")).strip() or "8"
+    try:
+        limit = max(1, min(10000, int(limit_raw)))
+        batch_size = max(1, min(20, int(batch_raw)))
+    except ValueError as exc:
+        raise ValueError("RESOURCE_CHECK_MAX_PAPERS and RESOURCE_CHECK_BATCH_SIZE must be integers") from exc
+
+    pending = db.get_papers_needing_resource_check(limit=limit)
+    total = len(pending)
+    if not total:
+        db.update_job_progress(job_id, 0, 0, "没有需要补查的论文")
+        return "历史开源资源补查完成：没有待补查论文。"
+
+    db.update_job_progress(job_id, 0, total, f"发现 {total} 篇需要补查开源资源的论文。正在刷新 arXiv 作者备注…")
+    refreshed_comments = 0
+    try:
+        metadata = arxiv_client.fetch_by_ids([paper["arxiv_id"] for paper in pending])
+        comments = {
+            paper["arxiv_id"]: paper.get("comment", "")
+            for paper in metadata
+            if paper.get("comment")
+        }
+        refreshed_comments = db.update_paper_comments(comments)
+    except Exception as exc:
+        # Continue using the metadata already stored; report that comments could not be refreshed.
+        print(f"Resource backfill metadata refresh failed; using stored metadata: {str(exc)[:300]}", flush=True)
+
+    pending = db.get_papers_needing_resource_check(limit=limit)
+    checked = 0
+    for offset in range(0, len(pending), batch_size):
+        batch = pending[offset:offset + batch_size]
+        results, _model = analyzer.analyze_resource_check_batch(batch)
+        for item in results:
+            db.save_resource_check(item["arxiv_id"], item)
+        checked += len(results)
+        db.update_job_progress(
+            job_id,
+            checked,
+            len(pending),
+            f"历史资源补查中：已完成 {checked}/{len(pending)} 篇",
+        )
+
+    return (
+        f"历史开源资源补查完成：更新 {checked} 篇论文，"
+        f"刷新到 {refreshed_comments} 条作者备注；只更新代码/数据集字段，未修改论文评分，也未创建推送。"
+    )
+
+
 def run_manual_push_job(job: dict[str, Any]) -> str:
     """Immediately drain due outbox items, even if scheduled pushing is paused."""
     sent = 0
