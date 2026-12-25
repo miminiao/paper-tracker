@@ -438,7 +438,7 @@ def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_it
         payload = response.json()
         if isinstance(payload, dict):
             api_status = str(payload.get("status") or "").strip().lower()
-            if api_status and api_status not in {"success", "ok", "200"}:
+            if api_status and api_status not in {"success", "cache", "ok", "200"}:
                 raise RuntimeError(f"NewsNow returned status={api_status}")
             rows = payload.get("items")
             if rows is None:
