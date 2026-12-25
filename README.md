@@ -179,6 +179,7 @@ uvicorn paper_tracker.main:app --app-dir src --reload
 - 当前数据源为 arXiv；尚未接入 SIGGRAPH、CVPR、NeurIPS、专业期刊和专利。
 - 检索采用关键词召回，仍可能漏掉摘要中未出现 CAD/几何术语但实际相关的论文。
 - 单个任务执行时由一个应用进程的 APScheduler 管理；生产部署请保持 Uvicorn 单 worker，避免多个调度器重复触发。
+- 内置资讯源包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research 和 Hugging Face。可用 `NEWS_FEEDS` 完全替换或扩展为自定义列表。
 - RSS/Atom 资讯目前使用关键词规则做相关性筛选与热度排序，不等于全网新闻搜索，也不使用阅读量/社交平台数据。资讯去重优先按标题指纹合并；人工核对原文是必要步骤。
 - 可在 `/news` 浏览资讯；管理员首页可手动触发刷新。默认启动时立即刷新一次，之后按 `NEWS_REFRESH_HOURS` 周期运行。
 - SQLite 适合单机、小规模并发服务。若将来扩成多副本/高并发，再考虑 PostgreSQL 与独立队列。
