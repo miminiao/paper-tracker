@@ -112,6 +112,7 @@ class NewsFeedTests(unittest.TestCase):
         self.assertTrue(items[0]["published_at"].startswith("2026-09-24"))
 
     def test_deepseek_web_search_results_are_normalized_and_date_filtered(self):
+        now = news.datetime.now(news.timezone.utc)
         response = type("Response", (), {
             "raise_for_status": lambda self: None,
             "json": lambda self: {
@@ -120,7 +121,7 @@ class NewsFeedTests(unittest.TestCase):
                         "title": "An AI agent automates parametric CAD modeling",
                         "url": "https://example.org/reasoning-model",
                         "summary": "Generative AI for 3D mechanical design workflows.",
-                        "date": "2026-12-25T08:00:00Z",
+                        "date": (now-news.timedelta(hours=2)).isoformat(),
                         "rerank_score": 2.7,
                         "site_name": "Example Research",
                     },
