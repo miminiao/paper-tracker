@@ -198,7 +198,7 @@ uvicorn paper_tracker.main:app --app-dir src --reload
 - 当前数据源为 arXiv；尚未接入 SIGGRAPH、CVPR、NeurIPS、专业期刊和专利。
 - 检索采用关键词召回，仍可能漏掉摘要中未出现 CAD/几何术语但实际相关的论文。
 - 单个任务执行时由一个应用进程的 APScheduler 管理；生产部署请保持 Uvicorn 单 worker，避免多个调度器重复触发。
-- 内置 RSS 包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI、TechCrunch AI，以及 TrendRadar 配置示例中的 Hacker News、阮一峰博客和 Yahoo Finance。
+- 内置 RSS 包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI、TechCrunch AI，以及 TrendRadar 默认启用的 Hacker News 和 Yahoo Finance。TrendRadar 配置中默认禁用的阮一峰博客可通过 `NEWS_EXTRA_FEEDS=阮一峰的网络日志|http://www.ruanyifeng.com/blog/atom.xml` 单独启用。
 - Anthropic 通过官方 `https://www.anthropic.com/news` 与 `https://www.anthropic.com/research` 页面采集公开文章，不使用第三方伪装成官方的 RSS。
 - TrendRadar 的 11 个平台热榜通过 NewsNow API 单独采集：今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。API 地址和来源列表可在 `.env` 中关闭或覆盖。
 - 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类和趋势摘要使用 DeepSeek。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
