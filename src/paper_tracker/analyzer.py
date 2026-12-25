@@ -87,6 +87,34 @@ def _clean_resource_url(value: Any) -> str:
     return str(value or "").strip().rstrip(".,;:!?)]}")
 
 
+def _metadata_resource_candidates(paper: dict[str, Any], kind: str) -> list[dict[str, str]]:
+    """Recover explicitly linked resources from arXiv metadata without relying on LLM recall."""
+    source_text = _source_text(paper)
+    candidates: list[dict[str, str]] = []
+    code_hosts = {"github.com", "gitlab.com", "codeberg.org", "gitee.com", "bitbucket.org"}
+    dataset_hosts = {"zenodo.org", "figshare.com", "kaggle.com", "dataverse.harvard.edu"}
+    for match in _URL_RE.finditer(source_text):
+        url = _clean_resource_url(match.group(0))
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        path_parts = [part for part in parsed.path.split("/") if part]
+        before = source_text[max(0, match.start() - 90):match.start()]
+        after = source_text[match.end():min(len(source_text), match.end() + 45)]
+        context = (before + " " + after).lower()
+        is_code = ((host in code_hosts and len(path_parts) >= 2)
+                   or bool(re.search(r"\b(code|source code|implementation|repository|repo|github|gitlab)\b", context)))
+        is_dataset = (host in dataset_hosts
+                      or bool(re.search(r"\b(dataset|data set|training data|benchmark data)\b", context)))
+        if kind == "code" and not is_code:
+            continue
+        if kind == "dataset" and (not is_dataset or is_code):
+            continue
+        name = path_parts[-1].removesuffix(".git") if path_parts else host
+        evidence = source_text[max(0, match.start() - 45):min(len(source_text), match.end() + 20)]
+        candidates.append({"name": name or url, "url": url, "evidence": evidence})
+    return candidates
+
+
 def validate_resource_fields(item: dict[str, Any], paper: dict[str, Any]) -> dict[str, Any]:
     """Accept only resource evidence and URLs grounded in arXiv metadata."""
     source_text = _source_text(paper)
@@ -126,8 +154,19 @@ def validate_resource_fields(item: dict[str, Any], paper: dict[str, Any]) -> dic
             status = "mentioned_no_link"
         elif status == "found":
             status = "uncertain"
+        # Deterministically merge explicit URLs from arXiv metadata, including comment links.
+        known_urls = {resource["url"] for resource in resources if resource.get("url")}
+        for candidate in _metadata_resource_candidates(paper, kind):
+            if candidate["url"] not in known_urls:
+                resources.append(candidate)
+                known_urls.add(candidate["url"])
+            has_link = True
+        if has_link:
+            status = "found"
+        elif has_mention:
+            status = "mentioned_no_link"
         validated[f"{kind}_status"] = status
-        validated[f"{kind}_resources"] = resources
+        validated[f"{kind}_resources"] = resources[:10]
     return validated
 
 
