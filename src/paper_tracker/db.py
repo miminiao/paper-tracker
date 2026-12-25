@@ -238,7 +238,7 @@ def init_db() -> None:
                 "SELECT * FROM webhooks WHERE enabled=1 ORDER BY id"
             ).fetchall()
             pending_deliveries = conn.execute(
-                "SELECT id FROM deliveries WHERE status='pending' ORDER BY id"
+                "SELECT id FROM deliveries WHERE status IN ('pending','sending') ORDER BY id"
             ).fetchall()
             for delivery in pending_deliveries:
                 for webhook in active_webhooks:
@@ -1328,6 +1328,11 @@ def recover_interrupted_work() -> None:
         # Outbox retries are at-least-once. The Idempotency-Key header reduces duplicate delivery
         # when the receiving webhook supports idempotency.
         conn.execute("UPDATE deliveries SET status='pending',last_error='服务重启后恢复发送' WHERE status='sending'")
+        conn.execute(
+            """UPDATE webhook_deliveries
+               SET status='pending',last_error='服务重启后恢复发送'
+               WHERE status='sending'"""
+        )
 
 def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
     with connect() as conn:
