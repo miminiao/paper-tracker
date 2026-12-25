@@ -203,24 +203,16 @@ class ServiceTests(unittest.TestCase):
             "errcode": 40058,
             "errmsg": "markdown.content exceed max length 4096",
         })
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/hook",
-            "WEBHOOK_FORMAT": "generic",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }), patch("requests.post", return_value=response):
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch("requests.post", return_value=response):
             with self.assertRaisesRegex(RuntimeError, "40058"):
-                service.send_webhook(self.delivery())
+                service.send_webhook(self.delivery(), {"id": 1, "url": "https://example.test/hook", "format": "generic"})
 
     def test_generic_preserves_error_body_for_non_2xx_response(self):
         response = self.mock_response({"errcode": 40058, "errmsg": "payload too long"})
         response.status_code = 400
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/hook",
-            "WEBHOOK_FORMAT": "generic",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }), patch("requests.post", return_value=response):
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch("requests.post", return_value=response):
             with self.assertRaisesRegex(RuntimeError, "40058"):
-                service.send_webhook(self.delivery())
+                service.send_webhook(self.delivery(), {"id": 1, "url": "https://example.test/hook", "format": "generic"})
 
     def test_wecom_message_is_short_and_links_to_public_details(self):
         long_papers = []
@@ -235,12 +227,8 @@ class ServiceTests(unittest.TestCase):
                 "reason": "论文分析认为该研究具有较高价值。" * 50,
             })
         response = self.mock_response({"errcode": 0, "errmsg": "ok"})
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/wecom",
-            "WEBHOOK_FORMAT": "wecom",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }), patch("requests.post", return_value=response) as post:
-            service.send_webhook(self.delivery(long_papers))
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch("requests.post", return_value=response) as post:
+            service.send_webhook(self.delivery(long_papers), {"id": 2, "url": "https://example.test/wecom", "format": "wecom"})
         body = post.call_args.kwargs["json"]
         content = body["markdown"]["content"]
         self.assertLessEqual(len(content.encode("utf-8")), service.WECOM_MARKDOWN_MAX_BYTES)
@@ -250,47 +238,33 @@ class ServiceTests(unittest.TestCase):
 
     def test_wecom_requires_errcode_zero(self):
         response = self.mock_response({"errcode": 40058, "errmsg": "bad request"})
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/wecom",
-            "WEBHOOK_FORMAT": "wecom",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }), patch("requests.post", return_value=response):
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch("requests.post", return_value=response):
             with self.assertRaisesRegex(RuntimeError, "40058"):
-                service.send_webhook(self.delivery())
+                service.send_webhook(self.delivery(), {"id": 2, "url": "https://example.test/wecom", "format": "wecom"})
 
     def test_feishu_uses_text_payload_and_checks_code(self):
         response = self.mock_response({"code": 0, "msg": "success"})
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/feishu",
-            "WEBHOOK_FORMAT": "feishu",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }), patch("requests.post", return_value=response) as post:
-            service.send_webhook(self.delivery())
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch("requests.post", return_value=response) as post:
+            service.send_webhook(self.delivery(), {"id": 3, "url": "https://example.test/feishu", "format": "feishu"})
         body = post.call_args.kwargs["json"]
         self.assertEqual(body["msg_type"], "text")
         self.assertIn("/library/papers/2401.00002", body["content"]["text"])
 
     def test_welink_uses_text_payload_and_checks_code(self):
         response = self.mock_response({"code": "0", "message": "success"})
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/welink",
-            "WEBHOOK_FORMAT": "welink",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }), patch("requests.post", return_value=response) as post:
-            service.send_webhook(self.delivery())
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}), patch("requests.post", return_value=response) as post:
+            service.send_webhook(self.delivery(), {"id": 4, "url": "https://example.test/welink", "format": "welink"})
         body = post.call_args.kwargs["json"]
         self.assertEqual(body["messageType"], "text")
         self.assertIn("/library/papers/2401.00002", body["content"]["text"])
         self.assertEqual(len(body["uuid"]), 32)
 
     def test_supported_formats_reject_unknown_format(self):
-        with patch.dict(os.environ, {
-            "WEBHOOK_URL": "https://example.test/hook",
-            "WEBHOOK_FORMAT": "slack",
-            "PUBLIC_BASE_URL": "https://papers.example.com",
-        }):
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://papers.example.com"}):
             with self.assertRaisesRegex(ValueError, "generic, feishu, wecom, or welink"):
-                service.send_webhook(self.delivery())
+                service.send_webhook(
+                    self.delivery(), {"id": 5, "url": "https://example.test/hook", "format": "slack"}
+                )
 
 
 if __name__ == "__main__":
