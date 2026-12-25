@@ -56,11 +56,9 @@ cp .env.example .env
 | OPENAI_API_BASE_URL | DeepSeek OpenAI 兼容 API 地址 |
 | OPENAI_API_MODEL | 你账户可用的 DeepSeek 模型名 |
 | OPENAI_API_KEY | DeepSeek API Key |
-| WEBHOOK_URL | 接收日报的 Webhook URL |
-| WEBHOOK_FORMAT | generic / feishu / wecom / welink |
 | PUBLIC_BASE_URL | 通知中的论文详情链接前缀；留空默认 `http://localhost:8000`。若其他用户需要打开链接，请设置为公网 HTTPS 地址 |
 
-不要把真实 `.env` 提交到 Git。API Key 和 Webhook URL 只保存在服务器环境文件中。
+不要把真实 `.env` 提交到 Git。DeepSeek API Key 保存在服务器环境文件中；Webhook URL 在管理界面中配置，并持久化保存在 SQLite 数据卷内。
 
 其他可选变量：
 - `ANALYSIS_HOUR` / `ANALYSIS_MINUTE`：每日分析时间，默认 08:00。
@@ -151,9 +149,13 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 - **历史补跑永远不会创建 outbox，也不会调用 Webhook。**
 - 重复提交同一时间范围不会重复分析已经分析过的论文。
 
+管理界面提供多目标 Webhook 管理。每个目标可独立设置名称、URL、消息格式和启用状态；可点击“立即推送该目标”只处理该目标的待发送消息。添加或启用目标时，会将其加入尚未完成的日报队列；已经完成的历史日报不会自动补发给新目标。删除目标会将其未发送记录标记为跳过。对于旧版部署，升级时会将数据库尚未迁移的 `WEBHOOK_URL` / `WEBHOOK_FORMAT` 环境配置一次性导入管理界面；迁移后可从 `.env` 中删除这两个变量。
+
+推送日志的原始时间戳仍以 UTC 存储，管理界面统一按北京时间（Asia/Shanghai，UTC+8）显示。
+
 ## Webhook 消息格式
 
-`WEBHOOK_FORMAT` 支持四种值：
+每个 Webhook 可在管理界面中独立选择以下格式，并可单独启用、停用或立即推送：
 
 - `generic`：发送通用 JSON，适用于自建接收服务；若响应 JSON 提供 `errcode`、`code`、`success` 或 `status`，会检查业务层失败标记。通用 Webhook 没有统一的业务响应规范，未提供这些字段时只能以 HTTP 2xx 作为成功依据。注意：企业微信机器人地址必须选择 `wecom`，`generic` 不会自动改成企业微信消息体。
 - `feishu`：飞书自定义机器人文本消息，要求响应 JSON 的 `code=0`。
@@ -190,7 +192,7 @@ python -m unittest discover -s tests -v
 uvicorn paper_tracker.main:app --app-dir src --reload
 ```
 
-需要通过 `OPENAI_API_KEY`、`OPENAI_API_BASE_URL`、`OPENAI_API_MODEL`、`WEBHOOK_URL` 提供实际服务凭证，才能完成真实 arXiv/DeepSeek/Webhook 联调。单元测试不调用外部服务。
+需要通过 `OPENAI_API_KEY`、`OPENAI_API_BASE_URL`、`OPENAI_API_MODEL` 提供 DeepSeek 凭证；Webhook 地址在管理界面添加。单元测试不调用外部服务。
 
 ## 研究评分原则
 
