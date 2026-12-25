@@ -41,6 +41,14 @@
           <span class="switch-copy"><strong>刷新热点资讯</strong><small>立即拉取已配置的 CAD 厂商与 AI 研究机构 RSS/Atom 源，进行去重和相关度排序。</small></span>
           <button class="button primary" type="button" id="newsRefreshButton">刷新资讯</button>
         </div>
+        <div class="switch-card">
+          <span class="switch-copy"><strong>补查历史开源资源</strong><small>重新读取 arXiv 作者备注，并为历史论文补查开源代码和数据集；不重新评分，也不触发推送。</small></span>
+          <button class="button primary" type="button" id="resourceCheckButton">开始补查</button>
+        </div>
+        <div class="switch-card">
+          <span class="switch-copy"><strong>生成 AI 趋势简报</strong><small>对近期 CAD 与通用 AI 资讯进行语义聚类，生成重点进展、趋势主题和 CAD 启示。</small></span>
+          <button class="button primary" type="button" id="newsDigestButton">生成简报</button>
+        </div>
       </div>
       <div id="manualActionFeedback" class="feedback" aria-live="polite"></div>
     </section>
