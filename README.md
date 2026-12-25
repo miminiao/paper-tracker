@@ -68,7 +68,7 @@ cp .env.example .env
 - `APP_PORT`：主机本地监听端口，默认 8000。
 - `NEWS_ENABLED`：是否启用热点资讯聚合，默认 1。
 - `NEWS_REFRESH_HOURS`：自动刷新间隔，默认 4 小时，范围 1–168。
-- `NEWS_LOOKBACK_DAYS`：资讯保留/采集回溯窗口，默认 30 天，范围 1–365。
+- `NEWS_LOOKBACK_DAYS`：每次采集的回溯窗口，默认 30 天，范围 1–365；已入库的历史资讯不会因超过该窗口自动删除。
 - `NEWS_MAX_PER_FEED`：每个来源每次最多收取条数，默认 60，范围 1–200。
 - `NEWS_FEEDS`：可选，自定义 RSS/Atom 源，格式为分号分隔的 `来源名|Feed URL`；未设置时使用内置来源。
 
