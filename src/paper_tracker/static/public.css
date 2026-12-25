@@ -69,3 +69,19 @@ td{padding:12px 13px;border-top:1px solid var(--line);vertical-align:top}tbody t
 .resource-status.mentioned{background:#fff2da;color:#94600d}
 
 .resource-empty{margin:6px 0 0;font-size:12px;line-height:1.65}
+
+/* Interactive force-directed knowledge graph */
+.graph-canvas{height:min(76vh,900px);min-height:620px;max-height:none;overflow:hidden;background:radial-gradient(circle at 50% 45%,#fff 0,#f7f9fc 70%,#f1f4f8 100%);cursor:grab;touch-action:none}
+.graph-canvas:active{cursor:grabbing}.graph-canvas svg{width:100%;height:100%;min-width:0;display:block;user-select:none}
+.graph-toolbar button{min-width:42px}.graph-legend{align-items:center;gap:16px}
+.graph-legend label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}.graph-legend input{accent-color:#426b9e}
+.graph-legend span{display:inline-flex;align-items:center;gap:5px}.graph-legend b{font-weight:600;font-variant-numeric:tabular-nums;color:#26374d}
+.graph-legend .legend-paper:before,.graph-legend .legend-topic:before,.graph-legend .legend-code:before,.graph-legend .legend-dataset:before{width:9px;height:9px;border-radius:50%;margin-right:3px}
+.graph-legend .legend-paper:before{background:#3978d4}.graph-legend .legend-topic:before{background:#7b8798}.graph-legend .legend-code:before{background:#159568}.graph-legend .legend-dataset:before{background:#c18a36}
+.kg-edge{fill:none;stroke:#aab5c4;stroke-width:1.35;opacity:.46;pointer-events:stroke}.kg-edge.code{stroke:#159568}.kg-edge.dataset{stroke:#c18a36}.kg-edge:hover{opacity:1;stroke-width:3}
+.kg-node{cursor:grab;outline:none}.kg-node:active{cursor:grabbing}.kg-node circle{stroke:#fff;stroke-width:2;filter:drop-shadow(0 2px 2px #23364a30)}
+.kg-node text{font-size:12px;fill:#34445a;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.kg-node.paper text{font-weight:700}.kg-node .kg-halo{fill:none;stroke:#3978d4;stroke-width:1.2;opacity:.24}
+.kg-node:hover circle,.kg-node:focus circle,.kg-node.selected circle{stroke:#152b48;stroke-width:3}.kg-node.selected .kg-halo{opacity:.95;stroke-width:2}
+.graph-detail{max-height:280px;overflow:auto}.graph-related-list{columns:2;column-gap:28px}
+@media(max-width:760px){.graph-canvas{height:68vh;min-height:480px}.graph-toolbar{flex-direction:row;flex-wrap:wrap}.graph-toolbar input{flex-basis:100%}.graph-related-list{columns:1}}
