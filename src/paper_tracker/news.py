@@ -142,11 +142,18 @@ def parse_feed(content: bytes, source_name: str, feed_url: str) -> list[dict[str
     return results
 
 
+def _has_term(text: str, term: str) -> bool:
+    if term in {"cad", "ai", "llm", "3d"}:
+        return bool(re.search(r"\\b" + re.escape(term) + r"\\b", text))
+    return term in text
+
+
 def score_news(title: str, summary: str, source_name: str = "") -> tuple[str, int]:
     text = f"{title} {summary} {source_name}".casefold()
-    cad_hits = sum(1 for term in CAD_TERMS if term in text)
-    ai_hits = sum(1 for term in AI_TERMS if term in text)
-    engineering_hits = sum(1 for term in ENGINEERING_TERMS if term in text)
+    cad_hits = sum(1 for term in CAD_TERMS if _has_term(text, term))
+    ai_hits = sum(1 for term in AI_TERMS if _has_term(text, term))
+    ai_hits += 1 if _has_term(text, "ai") else 0
+    engineering_hits = sum(1 for term in ENGINEERING_TERMS if _has_term(text, term))
 
     if cad_hits and ai_hits:
         return "CAD × AI", min(100, 68 + min(cad_hits, 3) * 5 + min(ai_hits, 3) * 4)
@@ -187,6 +194,7 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
                 item for item in entries
                 if not item["published_at"] or _parse_date(item["published_at"]) >= cutoff
             ]
+            recent.sort(key=lambda item: item["published_at"], reverse=True)
             all_items.extend(recent[:max_per_feed])
             successes += 1
         except (requests.RequestException, ET.ParseError, ValueError) as exc:
