@@ -19,6 +19,8 @@ DEFAULT_FEEDS = [
     ("Google DeepMind", "https://deepmind.google/blog/rss.xml"),
     ("Google Research", "https://research.google/blog/rss/"),
     ("Hugging Face", "https://huggingface.co/blog/feed.xml"),
+    ("The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"),
+    ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
 ]
 
 CAD_TERMS = (
