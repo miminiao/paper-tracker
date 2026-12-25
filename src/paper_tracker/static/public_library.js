@@ -54,7 +54,7 @@ async function refresh() {
   try { await Promise.all([loadOverview(),loadPapers()]); }
   catch (e) {
     $("priorityChart").innerHTML = '<div class="empty">加载失败：'+esc(e.message)+'</div>';
-    $("paperRows").innerHTML = '<tr><td colspan="7" class="empty">论文列表加载失败：'+esc(e.message)+'</td></tr>';
+    $("paperRows").innerHTML = '<tr><td colspan="5" class="empty">论文列表加载失败：'+esc(e.message)+'</td></tr>';
   }
 }
 $("filterButton").addEventListener("click",()=>{currentPage=1;loadPapers();});
