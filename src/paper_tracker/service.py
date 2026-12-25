@@ -307,7 +307,7 @@ def run_manual_collect_analyze_job(job: dict[str, Any]) -> str:
     """Fetch recent papers, then analyze all pending papers in the library."""
     fetch_message = run_fetch_job(job)
     analysis_message = run_pending_analysis_job(job)
-    return f"{fetch_message}\\n{analysis_message}"
+    return f"{fetch_message}\n{analysis_message}"
 
 
 def run_manual_push_job(job: dict[str, Any]) -> str:
