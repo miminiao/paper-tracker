@@ -96,6 +96,7 @@ def _normalize_digest(result: dict[str, Any], items: list[dict[str, Any]]) -> di
     cad_implications = result.get("cad_implications") if isinstance(result.get("cad_implications"), list) else []
     return {
         "overview": str(result.get("overview") or "")[:2000],
+        "article_ids": sorted(allowed_ids),
         "clusters": clusters,
         "signals": signals,
         "watch_items": [str(value)[:500] for value in watch_items[:5] if str(value).strip()],
