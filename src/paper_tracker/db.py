@@ -321,7 +321,7 @@ def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
                 old_summary = str(row["summary"] or "")
                 if len(summary) > len(old_summary):
                     old_summary = summary[:5000]
-                published = str(item.get("published_at") or row["published_at"] or "")
+                published = published_at or str(row["published_at"] or "")
                 if row["published_at"] and published and published < row["published_at"]:
                     published = row["published_at"]
                 conn.execute(
@@ -346,7 +346,7 @@ def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
                         url, title_hash, title[:1000], str(item.get("summary") or "")[:5000],
                         json.dumps([str(item.get("source_name") or "未知来源")], ensure_ascii=False),
                         json.dumps([str(item.get("source_feed_url") or "")] if item.get("source_feed_url") else [], ensure_ascii=False),
-                        str(item.get("published_at") or ""), str(item.get("category") or ""),
+                        published_at, str(item.get("category") or ""),
                         int(item.get("relevance_score") or 0), 1, stamp, stamp,
                     ),
                 )
