@@ -55,7 +55,8 @@ async function loadJobs() {
   if (!data.items.length) { $("jobList").innerHTML = '<div class="empty">暂无任务记录</div>'; return; }
   $("jobList").innerHTML = data.items.map(j => {
     const pct = j.progress_total ? Math.round(j.progress_current/j.progress_total*100) : 0;
-    const title = j.kind === "backfill" ? "历史补跑 #" + j.id : "每日分析 #" + j.id;
+    const titles = {backfill:"历史补跑",daily_analysis:"每日分析",manual_fetch:"立即抓取",manual_analysis:"立即分析"};
+    const title = (titles[j.kind] || j.kind) + " #" + j.id;
     const progress = j.progress_total ? " · " + pct + "% (" + j.progress_current + "/" + j.progress_total + ")" : "";
     const error = j.error ? '<small class="error-text">'+esc(j.error)+'</small>' : "";
     const retry = j.status === "failed" ? '<button class="button secondary" data-retry-job="'+j.id+'">重新排队</button>' : "";
@@ -102,7 +103,28 @@ $("filterButton").addEventListener("click", () => {currentPage=1;loadPapers();})
 $("searchInput").addEventListener("keydown", e => {if(e.key==="Enter"){currentPage=1;loadPapers();}});
 $("prevPage").addEventListener("click", () => {if(currentPage>1){currentPage--;loadPapers();}});
 $("nextPage").addEventListener("click", () => {if(currentPage<currentPages){currentPage++;loadPapers();}});
+
 $("refreshButton").addEventListener("click", refreshAll);
+async function triggerManualAction(kind, buttonId) {
+  const button = $(buttonId);
+  const feedback = $("manualActionFeedback");
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "提交中…";
+  feedback.textContent = "";
+  try {
+    const result = await api("/api/actions/" + kind, {method:"POST"});
+    feedback.textContent = "任务 #" + result.job_id + " 已加入队列。" + result.message;
+    await Promise.all([loadJobs(), loadOverview()]);
+  } catch(e) {
+    feedback.textContent = "提交失败：" + e.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+$("fetchNowButton").addEventListener("click", () => triggerManualAction("fetch", "fetchNowButton"));
+$("analyzeNowButton").addEventListener("click", () => triggerManualAction("analyze", "analyzeNowButton"));
 $("backfillForm").addEventListener("submit", async e => {
   e.preventDefault();
   const button=$("backfillButton");button.disabled=true;button.textContent="加入中…";
