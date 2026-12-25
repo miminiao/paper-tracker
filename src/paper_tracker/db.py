@@ -1051,6 +1051,27 @@ def ensure_pending_delivery_targets(webhook_id: int | None = None) -> int:
     return inserted
 
 
+def expedite_pending_webhook_deliveries(webhook_id: int | None = None) -> int:
+    """Make pending sends due now for a manual push, without changing other targets."""
+    stamp = now_iso()
+    with connect() as conn:
+        if webhook_id is None:
+            cursor = conn.execute(
+                """UPDATE webhook_deliveries SET next_attempt_at=?
+                   WHERE status='pending'
+                     AND webhook_id IN (SELECT id FROM webhooks WHERE enabled=1)""",
+                (stamp,),
+            )
+        else:
+            cursor = conn.execute(
+                """UPDATE webhook_deliveries SET next_attempt_at=?
+                   WHERE status='pending' AND webhook_id=?
+                     AND webhook_id IN (SELECT id FROM webhooks WHERE enabled=1)""",
+                (stamp, webhook_id),
+            )
+        return cursor.rowcount
+
+
 def create_delivery(period_key: str, payload: dict[str, Any], arxiv_ids: list[str]) -> int | None:
     if not arxiv_ids:
         return None
