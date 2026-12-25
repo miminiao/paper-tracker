@@ -180,6 +180,7 @@ def init_db() -> None:
     CREATE TABLE IF NOT EXISTS news_digests (
         date_key TEXT PRIMARY KEY,
         overview TEXT NOT NULL DEFAULT '',
+        article_ids_json TEXT NOT NULL DEFAULT '[]',
         clusters_json TEXT NOT NULL DEFAULT '[]',
         signals_json TEXT NOT NULL DEFAULT '[]',
         watch_items_json TEXT NOT NULL DEFAULT '[]',
@@ -242,6 +243,9 @@ def init_db() -> None:
                 "INSERT INTO settings(key,value,updated_at) VALUES('webhook_targets_migrated','1',?)",
                 (stamp,),
             )
+        digest_columns = {row["name"] for row in conn.execute("PRAGMA table_info(news_digests)").fetchall()}
+        if "article_ids_json" not in digest_columns:
+            conn.execute("ALTER TABLE news_digests ADD COLUMN article_ids_json TEXT NOT NULL DEFAULT '[]'")
         news_columns = {row["name"] for row in conn.execute("PRAGMA table_info(news_items)").fetchall()}
         news_migrations = {
             "ai_cluster_id": "TEXT NOT NULL DEFAULT ''",
@@ -484,16 +488,18 @@ def save_news_digest(
             )
         conn.execute(
             """INSERT INTO news_digests(
-                 date_key,overview,clusters_json,signals_json,watch_items_json,
+                 date_key,overview,article_ids_json,clusters_json,signals_json,watch_items_json,
                  cad_implications_json,model,article_count,created_at
-               ) VALUES(?,?,?,?,?,?,?,?,?)
+               ) VALUES(?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(date_key) DO UPDATE SET
-                 overview=excluded.overview,clusters_json=excluded.clusters_json,
-                 signals_json=excluded.signals_json,watch_items_json=excluded.watch_items_json,
+                 overview=excluded.overview,article_ids_json=excluded.article_ids_json,
+                 clusters_json=excluded.clusters_json,signals_json=excluded.signals_json,
+                 watch_items_json=excluded.watch_items_json,
                  cad_implications_json=excluded.cad_implications_json,model=excluded.model,
                  article_count=excluded.article_count,created_at=excluded.created_at""",
             (
                 date_key, str(digest.get("overview") or ""),
+                json.dumps(article_ids, ensure_ascii=False),
                 json.dumps(clusters, ensure_ascii=False),
                 json.dumps(digest.get("signals") or [], ensure_ascii=False),
                 json.dumps(digest.get("watch_items") or [], ensure_ascii=False),
@@ -523,6 +529,7 @@ def save_news_digest(
 def _digest_from_row(row: sqlite3.Row) -> dict[str, Any]:
     item = dict(row)
     for source, target in (
+        ("article_ids_json", "article_ids"),
         ("clusters_json", "clusters"),
         ("signals_json", "signals"),
         ("watch_items_json", "watch_items"),
@@ -534,6 +541,11 @@ def _digest_from_row(row: sqlite3.Row) -> dict[str, Any]:
 
 def _attach_digest_articles(conn: sqlite3.Connection, digest: dict[str, Any]) -> dict[str, Any]:
     ids = set()
+    for value in digest.get("article_ids") or []:
+        try:
+            ids.add(int(value))
+        except (TypeError, ValueError):
+            continue
     for collection in ("clusters", "signals"):
         for item in digest.get(collection) or []:
             if isinstance(item, dict):
@@ -554,6 +566,7 @@ def _attach_digest_articles(conn: sqlite3.Connection, digest: dict[str, Any]) ->
         source = dict(row)
         source["source_names"] = json.loads(source.pop("source_names_json") or "[]")
         articles[source["id"]] = source
+    digest["articles"] = [articles[article_id] for article_id in sorted(ids) if article_id in articles]
     for collection in ("clusters", "signals"):
         for item in digest.get(collection) or []:
             if isinstance(item, dict):
