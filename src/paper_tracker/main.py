@@ -122,7 +122,7 @@ def process_one_job() -> None:
         db.finish_job(int(job["id"]), message)
     except Exception as exc:
         error = str(exc)
-        for secret_name in ("OPENAI_API_KEY", "WEBHOOK_URL"):
+        for secret_name in ("OPENAI_API_KEY",):
             secret_value = os.getenv(secret_name, "").strip()
             if secret_value:
                 error = error.replace(secret_value, "[REDACTED]")
@@ -197,6 +197,13 @@ class SettingsUpdate(BaseModel):
 class BackfillRequest(BaseModel):
     start_date: date
     end_date: date
+
+
+class WebhookInput(BaseModel):
+    name: str
+    url: str
+    format: str = "generic"
+    enabled: bool = True
 
 
 def _validate_paper_filters(priority: str, start_date: str, end_date: str) -> None:
@@ -341,6 +348,78 @@ async def api_update_settings(payload: SettingsUpdate):
             dedupe_key="resume-analysis:" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
         )
     return after
+
+
+@admin.get("/api/webhooks")
+async def api_webhooks():
+    return {"items": db.list_webhooks()}
+
+
+@admin.post("/api/webhooks", status_code=201)
+async def api_create_webhook(payload: WebhookInput):
+    try:
+        item = db.save_webhook(
+            payload.name, payload.url, payload.format, payload.enabled,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if item["enabled"]:
+        db.ensure_pending_delivery_targets(int(item["id"]))
+    return item
+
+
+@admin.put("/api/webhooks/{webhook_id}")
+async def api_update_webhook(webhook_id: int, payload: WebhookInput):
+    try:
+        item = db.save_webhook(
+            payload.name, payload.url, payload.format, payload.enabled, webhook_id,
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Webhook not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if item["enabled"]:
+        db.ensure_pending_delivery_targets(webhook_id)
+    return item
+
+
+@admin.delete("/api/webhooks/{webhook_id}")
+async def api_delete_webhook(webhook_id: int):
+    if not db.delete_webhook(webhook_id):
+        raise HTTPException(status_code=404, detail="Webhook not found")
+    return {"deleted": True}
+
+
+@admin.post("/api/webhooks/{webhook_id}/push", status_code=202)
+async def api_push_webhook_now(webhook_id: int):
+    webhook = db.get_webhook(webhook_id)
+    if not webhook:
+        raise HTTPException(status_code=404, detail="Webhook not found")
+    if not webhook["enabled"]:
+        raise HTTPException(status_code=409, detail="请先启用该 Webhook，再执行立即推送")
+    job_id = db.create_job_if_not_active("manual_push", {"webhook_id": webhook_id})
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="已有立即推送任务正在执行")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": f"已加入仅推送到「{webhook['name']}」的任务。",
+    }
+
+
+@admin.get("/api/webhook-deliveries")
+async def api_webhook_deliveries(
+    limit: int = Query(40, ge=1, le=200),
+    webhook_id: int | None = Query(None, ge=1),
+):
+    return {"items": db.list_webhook_deliveries(limit, webhook_id)}
+
+
+@admin.post("/api/webhook-deliveries/{target_id}/retry")
+async def api_retry_webhook_delivery(target_id: int):
+    if not db.retry_webhook_delivery(target_id):
+        raise HTTPException(status_code=409, detail="该推送记录当前不可重试")
+    return {"target_id": target_id, "status": "pending"}
 
 
 @admin.get("/api/papers")
