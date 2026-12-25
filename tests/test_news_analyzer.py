@@ -12,7 +12,7 @@ class NewsAnalyzerTests(unittest.TestCase):
                 {
                     "id": "Frontier AI!",
                     "label": "Frontier models",
-                    "category": "基础模型与多模态",
+                    "category": "CAD 相关 AI 技术",
                     "summary": "A shared theme.",
                     "importance": 6,
                     "article_ids": [11, 12, 999],
@@ -37,7 +37,7 @@ class NewsAnalyzerTests(unittest.TestCase):
         self.assertEqual(result["clusters"][0]["article_ids"], [11, 12])
         self.assertEqual(result["clusters"][0]["importance"], 5)
         self.assertEqual(result["clusters"][1]["article_ids"], [13])
-        self.assertEqual(result["clusters"][1]["category"], "其他")
+        self.assertEqual(result["clusters"][1]["category"], "CAD 与工业软件")
         self.assertEqual(result["signals"][0]["article_ids"], [11])
 
 
