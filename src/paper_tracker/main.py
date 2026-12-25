@@ -90,6 +90,10 @@ def enqueue_news_digest(force: bool = False) -> int | None:
         return None
     return db.create_job_if_not_active("news_digest", {"date_key": date_key})
 
+def enqueue_scheduled_news_digest() -> int | None:
+    """Refresh today's digest at the configured daily time, even if startup made an early one."""
+    return enqueue_news_digest(force=True)
+
 
 def process_one_job() -> None:
     job = db.claim_job()
@@ -163,7 +167,7 @@ async def lifespan(app: FastAPI):
         id="news-refresh-trigger", max_instances=1, coalesce=True, replace_existing=True,
     )
     scheduler.add_job(
-        enqueue_news_digest,
+        enqueue_scheduled_news_digest,
         CronTrigger(hour=news_digest_hour, minute=news_digest_minute, timezone=zone),
         id="news-digest-trigger", max_instances=1, coalesce=True, replace_existing=True,
     )
