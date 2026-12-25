@@ -105,6 +105,34 @@ def init_db() -> None:
         sent_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_deliveries_ready ON deliveries(status, next_attempt_at, id);
+    CREATE TABLE IF NOT EXISTS webhooks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        format TEXT NOT NULL DEFAULT 'generic',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        delivery_id INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+        webhook_id INTEGER NOT NULL,
+        webhook_name TEXT NOT NULL,
+        webhook_url TEXT NOT NULL,
+        webhook_format TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TEXT NOT NULL,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        sent_at TEXT,
+        UNIQUE(delivery_id, webhook_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_ready
+        ON webhook_deliveries(status,next_attempt_at,id);
+    CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_webhook
+        ON webhook_deliveries(webhook_id,status,id);
     CREATE TABLE IF NOT EXISTS delivery_items (
         delivery_id INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
         arxiv_id TEXT NOT NULL REFERENCES papers(arxiv_id) ON DELETE CASCADE,
@@ -183,6 +211,50 @@ def init_db() -> None:
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,?,?)",
                 (key, value, stamp),
+            )
+        # Import legacy environment settings exactly once, so existing installations
+        # keep their current destination after moving webhook management into the UI.
+        migrated = conn.execute(
+            "SELECT value FROM settings WHERE key='webhook_legacy_imported'"
+        ).fetchone()
+        if migrated is None:
+            legacy_url = os.getenv("WEBHOOK_URL", "").strip()
+            legacy_format = os.getenv("WEBHOOK_FORMAT", "generic").strip().lower() or "generic"
+            if legacy_url and legacy_format in {"generic", "feishu", "wecom", "welink"}:
+                conn.execute(
+                    """INSERT INTO webhooks(name,url,format,enabled,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    ("从旧环境配置导入", legacy_url, legacy_format, 1, stamp, stamp),
+                )
+            conn.execute(
+                "INSERT INTO settings(key,value,updated_at) VALUES('webhook_legacy_imported','1',?)",
+                (stamp,),
+            )
+        targets_migrated = conn.execute(
+            "SELECT value FROM settings WHERE key='webhook_targets_migrated'"
+        ).fetchone()
+        if targets_migrated is None:
+            active_webhooks = conn.execute(
+                "SELECT * FROM webhooks WHERE enabled=1 ORDER BY id"
+            ).fetchall()
+            pending_deliveries = conn.execute(
+                "SELECT id FROM deliveries WHERE status='pending' ORDER BY id"
+            ).fetchall()
+            for delivery in pending_deliveries:
+                for webhook in active_webhooks:
+                    conn.execute(
+                        """INSERT OR IGNORE INTO webhook_deliveries(
+                             delivery_id,webhook_id,webhook_name,webhook_url,webhook_format,
+                             status,attempts,next_attempt_at,created_at
+                           ) VALUES(?,?,?,?,?,'pending',0,?,?)""",
+                        (
+                            delivery["id"], webhook["id"], webhook["name"], webhook["url"],
+                            webhook["format"], stamp, stamp,
+                        ),
+                    )
+            conn.execute(
+                "INSERT INTO settings(key,value,updated_at) VALUES('webhook_targets_migrated','1',?)",
+                (stamp,),
             )
         news_columns = {row["name"] for row in conn.execute("PRAGMA table_info(news_items)").fetchall()}
         news_migrations = {
@@ -829,6 +901,152 @@ def get_qualified_analyses(
         ).fetchall()
     return [_paper_from_row(row) for row in rows]
 
+def _webhook_from_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    item = dict(row)
+    item["enabled"] = bool(item.get("enabled", 0))
+    return item
+
+
+def list_webhooks() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM webhooks ORDER BY id").fetchall()
+    return [_webhook_from_row(row) for row in rows]
+
+
+def get_webhook(webhook_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM webhooks WHERE id=?", (webhook_id,)).fetchone()
+    return _webhook_from_row(row) if row else None
+
+
+def save_webhook(
+    name: str, url: str, fmt: str, enabled: bool, webhook_id: int | None = None,
+) -> dict[str, Any]:
+    allowed = {"generic", "feishu", "wecom", "welink"}
+    name = str(name or "").strip()[:120]
+    url = str(url or "").strip()[:2000]
+    fmt = str(fmt or "generic").strip().lower()
+    if not name:
+        raise ValueError("Webhook 名称不能为空")
+    if not url.startswith(("https://", "http://")):
+        raise ValueError("Webhook URL 必须以 http:// 或 https:// 开头")
+    if fmt not in allowed:
+        raise ValueError("Webhook 格式必须是 generic、feishu、wecom 或 welink")
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if webhook_id is None:
+            cursor = conn.execute(
+                """INSERT INTO webhooks(name,url,format,enabled,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (name, url, fmt, 1 if enabled else 0, stamp, stamp),
+            )
+            webhook_id = int(cursor.lastrowid)
+        else:
+            cursor = conn.execute(
+                """UPDATE webhooks SET name=?,url=?,format=?,enabled=?,updated_at=?
+                   WHERE id=?""",
+                (name, url, fmt, 1 if enabled else 0, stamp, webhook_id),
+            )
+            if cursor.rowcount == 0:
+                raise KeyError("Webhook 不存在")
+            # Pending attempts use the latest settings; sent history remains a snapshot.
+            conn.execute(
+                """UPDATE webhook_deliveries
+                   SET webhook_name=?,webhook_url=?,webhook_format=?
+                   WHERE webhook_id=? AND status='pending'""",
+                (name, url, fmt, webhook_id),
+            )
+        row = conn.execute("SELECT * FROM webhooks WHERE id=?", (webhook_id,)).fetchone()
+        return _webhook_from_row(row)
+
+
+def _refresh_delivery_status_conn(
+    conn: sqlite3.Connection, delivery_id: int, stamp: str | None = None,
+) -> None:
+    stamp = stamp or now_iso()
+    counts = conn.execute(
+        """SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN status NOT IN ('sent','skipped') THEN 1 ELSE 0 END) AS unfinished,
+                  SUM(CASE WHEN status='sending' THEN 1 ELSE 0 END) AS sending
+           FROM webhook_deliveries WHERE delivery_id=?""",
+        (delivery_id,),
+    ).fetchone()
+    total = int(counts["total"] or 0)
+    unfinished = int(counts["unfinished"] or 0)
+    sending = int(counts["sending"] or 0)
+    if total == 0 or unfinished > 0:
+        status = "sending" if sending else "pending"
+        conn.execute(
+            "UPDATE deliveries SET status=?,sent_at=NULL WHERE id=?",
+            (status, delivery_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE deliveries SET status='sent',sent_at=?,last_error='' WHERE id=?",
+            (stamp, delivery_id),
+        )
+
+
+def delete_webhook(webhook_id: int) -> bool:
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT id FROM webhooks WHERE id=?", (webhook_id,)).fetchone()
+        if not row:
+            return False
+        affected = conn.execute(
+            "SELECT DISTINCT delivery_id FROM webhook_deliveries WHERE webhook_id=?",
+            (webhook_id,),
+        ).fetchall()
+        conn.execute(
+            """UPDATE webhook_deliveries
+               SET status='skipped',last_error='Webhook 已删除，不再发送'
+               WHERE webhook_id=? AND status NOT IN ('sent','skipped')""",
+            (webhook_id,),
+        )
+        # Keep delivery snapshots for audit logs; they intentionally have no FK to webhooks.
+        conn.execute("DELETE FROM webhooks WHERE id=?", (webhook_id,))
+        for item in affected:
+            _refresh_delivery_status_conn(conn, int(item["delivery_id"]), stamp)
+    return True
+
+
+def ensure_pending_delivery_targets(webhook_id: int | None = None) -> int:
+    """Attach enabled destinations to pending outbox items without touching sent items."""
+    stamp = now_iso()
+    inserted = 0
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if webhook_id is None:
+            webhooks = conn.execute(
+                "SELECT * FROM webhooks WHERE enabled=1 ORDER BY id"
+            ).fetchall()
+        else:
+            webhooks = conn.execute(
+                "SELECT * FROM webhooks WHERE id=? AND enabled=1", (webhook_id,)
+            ).fetchall()
+        deliveries = conn.execute(
+            "SELECT id FROM deliveries WHERE status IN ('pending','sending') ORDER BY id"
+        ).fetchall()
+        for delivery in deliveries:
+            for webhook in webhooks:
+                cursor = conn.execute(
+                    """INSERT OR IGNORE INTO webhook_deliveries(
+                         delivery_id,webhook_id,webhook_name,webhook_url,webhook_format,
+                         status,attempts,next_attempt_at,created_at
+                       ) VALUES(?,?,?,?,?,'pending',0,?,?)""",
+                    (
+                        delivery["id"], webhook["id"], webhook["name"], webhook["url"],
+                        webhook["format"], stamp, stamp,
+                    ),
+                )
+                inserted += max(0, cursor.rowcount)
+                if cursor.rowcount:
+                    _refresh_delivery_status_conn(conn, int(delivery["id"]), stamp)
+    return inserted
+
+
 def create_delivery(period_key: str, payload: dict[str, Any], arxiv_ids: list[str]) -> int | None:
     if not arxiv_ids:
         return None
@@ -845,55 +1063,125 @@ def create_delivery(period_key: str, payload: dict[str, Any], arxiv_ids: list[st
             "INSERT OR IGNORE INTO delivery_items(delivery_id,arxiv_id) VALUES(?,?)",
             [(delivery_id, arxiv_id) for arxiv_id in arxiv_ids],
         )
+        webhooks = conn.execute("SELECT * FROM webhooks WHERE enabled=1 ORDER BY id").fetchall()
+        for webhook in webhooks:
+            conn.execute(
+                """INSERT OR IGNORE INTO webhook_deliveries(
+                     delivery_id,webhook_id,webhook_name,webhook_url,webhook_format,
+                     status,attempts,next_attempt_at,created_at
+                   ) VALUES(?,?,?,?,?,'pending',0,?,?)""",
+                (
+                    delivery_id, webhook["id"], webhook["name"], webhook["url"],
+                    webhook["format"], stamp, stamp,
+                ),
+            )
+        _refresh_delivery_status_conn(conn, delivery_id, stamp)
         conn.commit()
     return delivery_id
 
-def claim_delivery() -> dict[str, Any] | None:
+
+def claim_delivery_target(webhook_id: int | None = None) -> dict[str, Any] | None:
     stamp = now_iso()
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            """SELECT * FROM deliveries
-               WHERE status='pending' AND next_attempt_at<=?
-               ORDER BY created_at,id LIMIT 1""",
-            (stamp,),
-        ).fetchone()
+        query = """SELECT wd.*,d.period_key,d.payload_json,d.status AS delivery_status
+                   FROM webhook_deliveries wd
+                   JOIN deliveries d ON d.id=wd.delivery_id
+                   JOIN webhooks w ON w.id=wd.webhook_id AND w.enabled=1
+                   WHERE wd.status='pending' AND wd.next_attempt_at<=?
+                     AND d.status<>'sent'"""
+        params: list[Any] = [stamp]
+        if webhook_id is not None:
+            query += " AND wd.webhook_id=?"
+            params.append(webhook_id)
+        query += " ORDER BY wd.created_at,wd.id LIMIT 1"
+        row = conn.execute(query, params).fetchone()
         if row is None:
             conn.commit()
             return None
         conn.execute(
-            "UPDATE deliveries SET status='sending',attempts=attempts+1 WHERE id=?",
+            "UPDATE webhook_deliveries SET status='sending',attempts=attempts+1 WHERE id=?",
             (row["id"],),
         )
         payload = dict(row)
+        payload["target_id"] = int(row["id"])
         payload["attempts"] = int(row["attempts"]) + 1
         payload["payload"] = json.loads(row["payload_json"])
+        payload["format"] = row["webhook_format"]
+        payload["url"] = row["webhook_url"]
+        payload["name"] = row["webhook_name"]
+        _refresh_delivery_status_conn(conn, int(row["delivery_id"]), stamp)
         conn.commit()
         return payload
 
-def mark_delivery_sent(delivery_id: int) -> None:
-    with connect() as conn:
-        conn.execute(
-            "UPDATE deliveries SET status='sent',sent_at=?,last_error='' WHERE id=?",
-            (now_iso(), delivery_id),
-        )
 
-def mark_delivery_failed(delivery_id: int, attempts: int, error: str) -> None:
+def mark_delivery_target_sent(target_id: int) -> None:
+    stamp = now_iso()
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT delivery_id FROM webhook_deliveries WHERE id=?", (target_id,)
+        ).fetchone()
+        if not row:
+            return
+        conn.execute(
+            "UPDATE webhook_deliveries SET status='sent',sent_at=?,last_error='' WHERE id=?",
+            (stamp, target_id),
+        )
+        _refresh_delivery_status_conn(conn, int(row["delivery_id"]), stamp)
+
+
+def mark_delivery_target_failed(target_id: int, attempts: int, error: str) -> None:
     delay_minutes = min(360, 2 ** min(max(attempts, 1), 8))
+    stamp = now_iso()
     next_time = (datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)).isoformat()
     with connect() as conn:
+        row = conn.execute(
+            "SELECT delivery_id FROM webhook_deliveries WHERE id=?", (target_id,)
+        ).fetchone()
+        if not row:
+            return
         conn.execute(
-            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error=? WHERE id=?",
-            (next_time, error[:2000], delivery_id),
+            """UPDATE webhook_deliveries
+               SET status='pending',next_attempt_at=?,last_error=? WHERE id=?""",
+            (next_time, error[:2000], target_id),
         )
+        _refresh_delivery_status_conn(conn, int(row["delivery_id"]), stamp)
 
-def retry_delivery(delivery_id: int) -> bool:
+
+def retry_webhook_delivery(target_id: int) -> bool:
+    stamp = now_iso()
     with connect() as conn:
-        cursor = conn.execute(
-            "UPDATE deliveries SET status='pending',next_attempt_at=?,last_error='' WHERE id=? AND status='pending'",
-            (now_iso(), delivery_id),
+        row = conn.execute(
+            "SELECT delivery_id,status FROM webhook_deliveries WHERE id=?", (target_id,)
+        ).fetchone()
+        if not row or row["status"] not in {"pending"}:
+            return False
+        conn.execute(
+            """UPDATE webhook_deliveries
+               SET next_attempt_at=?,last_error='' WHERE id=?""",
+            (stamp, target_id),
         )
-        return cursor.rowcount > 0
+        _refresh_delivery_status_conn(conn, int(row["delivery_id"]), stamp)
+        return True
+
+
+def list_webhook_deliveries(limit: int = 50, webhook_id: int | None = None) -> list[dict[str, Any]]:
+    query = """SELECT wd.id AS target_id,wd.delivery_id,wd.webhook_id,
+                      wd.webhook_name,wd.webhook_format,wd.status,wd.attempts,
+                      wd.next_attempt_at,wd.last_error,wd.created_at,wd.sent_at,
+                      d.period_key
+               FROM webhook_deliveries wd
+               JOIN deliveries d ON d.id=wd.delivery_id"""
+    params: list[Any] = []
+    if webhook_id is not None:
+        query += " WHERE wd.webhook_id=?"
+        params.append(webhook_id)
+    query += " ORDER BY wd.id DESC LIMIT ?"
+    params.append(max(1, min(200, limit)))
+    with connect() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return [dict(row) for row in rows]
+
 
 def create_job(kind: str, payload: dict[str, Any], dedupe_key: str | None = None) -> int:
     stamp = now_iso()
