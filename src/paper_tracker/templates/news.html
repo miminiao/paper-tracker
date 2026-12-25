@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CAD + AI 热点资讯 · Paper Tracker</title>
+  <link rel="stylesheet" href="/static/public.css">
+</head>
+<body>
+  <header class="public-header">
+    <div class="public-header-inner">
+      <div><div class="eyebrow">CAD + AI TREND WATCH</div><h1>热点资讯</h1><p>聚合 CAD 厂商、AI 研究机构与工程技术来源的公开更新</p></div>
+      <nav class="public-nav"><a class="admin-link" href="/library">论文库</a><a class="admin-link" href="/knowledge-graph">知识图谱</a></nav>
+    </div>
+  </header>
+  <main class="public-container">
+    <section class="public-stats news-stats">
+      <article class="public-stat"><span>收录资讯</span><strong id="newsTotal">—</strong><small>去重后的文章</small></article>
+      <article class="public-stat"><span>聚合来源</span><strong id="newsSources">—</strong><small>报道来源数</small></article>
+      <article class="public-stat"><span>高相关资讯</span><strong id="newsHigh">—</strong><small>热度分 80+</small></article>
+      <article class="public-stat"><span>刷新频率</span><strong>4h</strong><small>可在服务端配置</small></article>
+    </section>
+    <section class="public-panel">
+      <div class="panel-heading"><div><div class="eyebrow">NEWS & SIGNALS</div><h2>值得关注的行业动态</h2></div><span class="muted" id="newsCount"></span></div>
+      <div class="public-filters">
+        <input id="newsSearch" type="search" placeholder="搜索标题、摘要或来源">
+        <select id="newsCategory"><option value="">全部分类</option></select>
+        <button id="newsFilterButton" class="public-button">筛选</button>
+      </div>
+      <div id="newsList" class="news-list"><div class="empty">正在加载热点资讯…</div></div>
+      <div class="pager"><button id="newsPrev" class="public-button secondary">上一页</button><span id="newsPage">—</span><button id="newsNext" class="public-button secondary">下一页</button></div>
+    </section>
+    <p class="news-disclaimer">热度分是系统根据关键词相关性、发布时间和多来源提及数计算的内部排序信号，不代表阅读量或社交平台热度。转载/相似标题可能被合并；请打开原文核对上下文。</p>
+    <footer>Paper Tracker · CAD + AI 研究情报</footer>
+  </main>
+  <script src="/static/news.js" defer></script>
+</body>
+</html>
