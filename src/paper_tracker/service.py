@@ -280,6 +280,67 @@ def send_webhook(delivery: dict[str, Any]) -> None:
     _response_result(response, fmt)
 
 
+def run_fetch_job(job: dict[str, Any]) -> str:
+    """Fetch recent CAD+AI papers into SQLite without invoking the LLM."""
+    end = _utc_now()
+    start = end - timedelta(days=7)
+    job_id = int(job["id"])
+    db.update_job_progress(job_id, 0, 0, f"抓取区间：{start.isoformat()[:10]} 至 {end.isoformat()[:10]}")
+
+    def search_progress(current: int, total: int, message: str) -> None:
+        db.update_job_progress(job_id, current, total, message)
+
+    fetched = arxiv_client.fetch_range(start, end, progress=search_progress)
+    db.upsert_papers(fetched)
+    return f"立即抓取完成：检索到 {len(fetched)} 篇候选论文，已更新论文库；本次未调用 AI 分析。"
+
+
+def run_pending_analysis_job(job: dict[str, Any]) -> str:
+    """Analyze all stored, not-yet-analyzed papers; qualified results enter the outbox."""
+    job_id = int(job["id"])
+    pending = db.get_all_unanalyzed_papers()
+    total = len(pending)
+    if not pending:
+        db.update_job_progress(job_id, 0, 0, "论文库中没有待分析论文")
+        return "立即分析完成：论文库中没有待分析论文。"
+
+    db.update_job_progress(job_id, 0, total, f"发现 {total} 篇待分析论文")
+    batch_size_raw = os.getenv("LLM_BATCH_SIZE", "4").strip() or "4"
+    batch_size = max(1, min(10, int(batch_size_raw)))
+    analyzed_ids: list[str] = []
+    for offset in range(0, total, batch_size):
+        batch = pending[offset:offset + batch_size]
+        results, actual_model = analyzer.analyze_batch(batch)
+        for item in results:
+            db.save_analysis(item["arxiv_id"], item, actual_model, "manual")
+            analyzed_ids.append(item["arxiv_id"])
+        completed = min(offset + len(batch), total)
+        db.update_job_progress(
+            job_id, completed, total,
+            f"立即分析中：已完成 {completed}/{total} 篇",
+        )
+
+    qualified = db.get_qualified_analyses(
+        analyzed_ids,
+        min_score=_min_score(),
+        analysis_source="manual",
+    )
+    if qualified:
+        period = _local_date()
+        payload = _make_delivery_payload(qualified, period)
+        db.create_delivery(
+            period_key=f"manual:{period}:job-{job_id}",
+            payload=payload,
+            arxiv_ids=[item["arxiv_id"] for item in qualified],
+        )
+
+    return (
+        f"立即分析完成：分析 {len(analyzed_ids)} 篇，"
+        f"其中 {len(qualified)} 篇达到推送阈值并已加入推送队列。"
+        "实际发送仍受每日自动推送开关控制。"
+    )
+
+
 def run_analysis_job(job: dict[str, Any]) -> str:
     kind = job["kind"]
     payload = job.get("payload", {})
