@@ -2,18 +2,28 @@ const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const RESOURCE_STATUS = {found:"发现链接",mentioned_no_link:"论文中提及，但未提供链接",not_mentioned:"论文元信息未提及",uncertain:"无法判断",not_checked:"旧分析未检查"};
 function renderResources(targetId, status, resources) {
-  const label = RESOURCE_STATUS[status] || RESOURCE_STATUS.uncertain;
-  const rows = (resources || []).map(r => {
-    const name = esc(r.name || "资源");
-    const evidence = r.evidence ? '<small>'+esc(r.evidence)+'</small>' : "";
-    const link = /^https?:\/\//i.test(r.url || "") ? '<a href="'+esc(r.url)+'" target="_blank" rel="noopener">'+name+'</a>' : name;
-    return '<div class="resource-item">'+link+evidence+'</div>';
+  const items = Array.isArray(resources) ? resources.filter(r => r && typeof r === "object") : [];
+  const urls = items.filter(r => /^https?:\\/\\//i.test(String(r.url || "")));
+  const effectiveStatus = status || (urls.length ? "found" : items.length ? "mentioned_no_link" : "not_checked");
+  const label = RESOURCE_STATUS[effectiveStatus] || RESOURCE_STATUS.uncertain;
+  const cls = effectiveStatus === "found" ? "found" : effectiveStatus === "mentioned_no_link" ? "mentioned" : "";
+  const rows = items.map(r => {
+    const name = esc(r.name || r.url || "未命名资源");
+    const evidence = r.evidence ? '<small>原文线索：' + esc(r.evidence) + '</small>' : "";
+    const url = /^https?:\\/\\//i.test(String(r.url || "")) ? String(r.url) : "";
+    const link = url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + name + '</a>' : name;
+    return '<div class="resource-item">' + link + evidence + '</div>';
   }).join("");
-  $(targetId).innerHTML = '<span class="resource-status '+(status==="found"?"found":"")+'">'+esc(label)+'</span>'+(rows || '<p class="muted">暂无可展示的资源</p>');
+  const empty = effectiveStatus === "not_mentioned"
+    ? "分析时没有在论文标题、摘要或作者备注中发现相关线索。"
+    : effectiveStatus === "not_checked"
+      ? "这篇论文的历史分析记录尚未包含代码库/数据集识别结果。"
+      : "当前没有可展示的资源信息。";
+  $(targetId).innerHTML = '<span class="resource-status ' + cls + '">' + esc(label) + '</span>' + (rows || '<p class="muted resource-empty">' + empty + '</p>');
 }
 async function loadPaper() {
   try {
-    const response = await fetch("/api/public/papers/"+encodeURIComponent(window.PAPER_ID));
+    const response = await fetch("/api/public/papers/"+encodeURIComponent(window.PAPER_ID),{cache:"no-store"});
     if (!response.ok) throw new Error(response.status===404?"没有找到这篇论文":"无法加载论文详情");
     const p = await response.json();
     $("detailLoading").hidden = true; $("paperDetail").hidden = false;
