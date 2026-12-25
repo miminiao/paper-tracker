@@ -455,16 +455,49 @@ def _digest_from_row(row: sqlite3.Row) -> dict[str, Any]:
     return item
 
 
+def _attach_digest_articles(conn: sqlite3.Connection, digest: dict[str, Any]) -> dict[str, Any]:
+    ids = set()
+    for collection in ("clusters", "signals"):
+        for item in digest.get(collection) or []:
+            if isinstance(item, dict):
+                for value in item.get("article_ids") or []:
+                    try:
+                        ids.add(int(value))
+                    except (TypeError, ValueError):
+                        continue
+    if not ids:
+        return digest
+    placeholders = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"SELECT id,title,url,source_names_json,published_at FROM news_items WHERE id IN ({placeholders})",
+        sorted(ids),
+    ).fetchall()
+    articles = {}
+    for row in rows:
+        source = dict(row)
+        source["source_names"] = json.loads(source.pop("source_names_json") or "[]")
+        articles[source["id"]] = source
+    for collection in ("clusters", "signals"):
+        for item in digest.get(collection) or []:
+            if isinstance(item, dict):
+                item["articles"] = [
+                    articles[article_id]
+                    for article_id in item.get("article_ids") or []
+                    if article_id in articles
+                ]
+    return digest
+
+
 def get_news_digest(date_key: str) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM news_digests WHERE date_key=?", (date_key,)).fetchone()
-    return _digest_from_row(row) if row else None
+        return _attach_digest_articles(conn, _digest_from_row(row)) if row else None
 
 
 def get_latest_news_digest() -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM news_digests ORDER BY date_key DESC LIMIT 1").fetchone()
-    return _digest_from_row(row) if row else None
+        return _attach_digest_articles(conn, _digest_from_row(row)) if row else None
 
 
 def get_setting(key: str, default: str = "") -> str:
