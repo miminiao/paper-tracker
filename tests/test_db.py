@@ -160,6 +160,38 @@ class DatabaseTests(unittest.TestCase):
             [another_article["id"]],
         )
 
+    def test_news_lists_and_ai_digest_exclude_legacy_generic_categories(self):
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
+        db.store_news_items([
+            {
+                "title_hash": "cad-relevant",
+                "title": "AI agent for parametric CAD",
+                "summary": "CAD automation.",
+                "url": "https://example.org/cad",
+                "published_at": now,
+                "category": "CAD × AI",
+                "relevance_score": 90,
+                "source_name": "Engineering",
+                "source_feed_url": "https://example.org/feed",
+            },
+            {
+                "title_hash": "generic-ai",
+                "title": "A new general AI model",
+                "summary": "Unrelated model launch.",
+                "url": "https://example.org/ai",
+                "published_at": now,
+                "category": "AI 前沿动态",
+                "relevance_score": 99,
+                "source_name": "Tech News",
+                "source_feed_url": "https://example.org/ai-feed",
+            },
+        ])
+        listing = db.list_news()
+        digest_items = db.get_recent_news_for_ai(limit=20, lookback_hours=36)
+        self.assertEqual(listing["total"], 1)
+        self.assertEqual([item["title"] for item in listing["items"]], ["AI agent for parametric CAD"])
+        self.assertEqual([item["title"] for item in digest_items], ["AI agent for parametric CAD"])
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
         item.update({
