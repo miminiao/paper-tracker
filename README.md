@@ -12,7 +12,7 @@ Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生�
 - Web 页面浏览历史论文，查看摘要、作者、提交日期、PDF 下载链接、技术贡献、CAD 产品启示、工程成熟度、推送原因，以及从 arXiv 标题/摘要/作者备注中识别的开源代码与数据集线索。
 - 支持按历史日期区间手动补跑，自动跳过已有分析；历史回填只入库，不创建推送。
 - 每日分析和每日推送有独立开关。
-- 聚合 CAD 厂商、通用 AI 研究机构与科技媒体资讯；覆盖 TrendRadar 的 11 个 NewsNow 热榜平台、RSS/Atom 源，以及 Anthropic 官方 News/Research 页面。
+- 聚合与 CAD、三维几何、参数化建模、机械/产品设计和工程软件直接相关的资讯；来源覆盖 TrendRadar 的 NewsNow 热榜、RSS/Atom、厂商及研究机构公开页面，通用 AI 新闻不会单独入库或进入简报。
 - 可选使用 DeepSeek Search 按主题主动检索全网最新 AI/CAD 动态；默认关闭，可在 .env 启用和定制搜索词。
 - 每日统一采集论文与资讯，分别完成论文评分、代码/数据集线索识别和资讯语义聚类，最终形成一份论文+资讯综合简报并推送。
 
@@ -112,7 +112,7 @@ LLM_THINKING_ENABLED=0
 - `NEWS_WEB_SEARCH_COUNT`：每个搜索主题最多返回条数，默认 8，范围 1–20。
 - `NEWS_WEB_SEARCH_INTERVAL_SECONDS`：主题搜索之间的间隔，默认 2 秒。
 - `NEWS_WEB_SEARCH_FRESHNESS_DAYS`：搜索时间窗口，默认 7 天，范围 1–30。
-- `NEWS_WEB_SEARCH_QUERIES`：可选，分号分隔的自定义搜索主题；留空使用内置通用 AI、Agent、基础设施、机器人/科学发现和 CAD 搜索主题。
+- `NEWS_WEB_SEARCH_QUERIES`：可选，分号分隔的自定义搜索主题；留空使用内置的 CAD 自动化、Text-to-CAD、三维几何、机械设计和 CAE/CAM/PLM 相关主题。
 
 ### 2. 启动服务
 
@@ -123,7 +123,7 @@ docker compose logs -f paper-tracker
 
 默认只绑定到服务器的 `127.0.0.1:8000`。建议通过 Nginx 或 Caddy 反向代理并启用 HTTPS 后再远程访问。若确实需要直接暴露端口，请修改 compose 的端口映射，并确保防火墙和 HTTPS 访问策略合适。
 
-浏览器打开 `http://127.0.0.1:8000`，使用 `APP_USERNAME` / `APP_PASSWORD` 登录管理员控制台。
+浏览器打开 `http://127.0.0.1:8000/admin`，使用 `APP_USERNAME` / `APP_PASSWORD` 登录管理员控制台；根路径 `/` 会跳转到 `/admin`。
 
 普通用户可直接访问 `https://你的域名/library` 浏览论文库，无需登录。通知中的论文详情链接使用 `PUBLIC_BASE_URL` 生成；留空时默认 `http://localhost:8000`（仅适用于本机访问）。若其他用户需要打开链接，请设置为公网用户实际访问的 HTTPS 地址；反向代理也需要将 `/library` 和 `/api/public/*` 路径转发到本服务。
 
@@ -147,10 +147,10 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 
 1. **每日综合分析**：每日自动分析开关下方有“立即执行”按钮；一次任务采集并分析新论文和资讯，分别完成论文评分/资源识别与资讯语义聚类，再形成综合简报。历史论文补跑紧接在分析区域下方。
 2. **每日综合推送**：每日自动推送开关下方有“立即执行”按钮；下面配置多个 Webhook，每个目标有独立格式、启用状态和单独推送操作，并显示逐目标推送日志。
-3. **论文库**：按标题/摘要/arXiv ID 搜索，按优先级和提交日期筛选；列表直接展示开源代码与数据集状态/链接。
+3. **论文库**：按标题/摘要/arXiv ID 搜索，按优先级和提交日期筛选；打开论文详情页查看完整分析，以及识别到的开源代码库和数据集链接。列表不展示资源列，保持阅读宽度。
 4. **论文详情**：查看原始摘要、PDF 下载链接、AI 分析、技术贡献、产品启示、工程成熟度、推送原因，以及代码仓库/数据集名称、链接和原文证据。
-5. **热点资讯**：查看 CAD 厂商、通用 AI 和科技媒体资讯；TrendRadar 平台热榜和 RSS/Atom 分开采集，支持关键词和分类筛选。
-6. **知识图谱**：查看论文、研究主题、代码仓库与数据集之间的关联。
+5. **热点资讯**：只展示与 CAD、三维几何、参数化设计及工程软件工作流相关的动态；泛 AI 模型发布、通用编程和无关科技资讯会被过滤。
+6. **知识图谱**：以连线和关系标签展示论文与研究主题、代码仓库、数据集之间的关联；点击节点可查看相邻节点和证据。
 7. **任务日志**：查看每日综合分析、历史补跑的状态、进度和失败原因。
 
 ### 两个开关的行为
@@ -233,7 +233,7 @@ uvicorn paper_tracker.main:app --app-dir src --reload
 - 内置 RSS 包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI、TechCrunch AI，以及 TrendRadar 默认启用的 Hacker News 和 Yahoo Finance。TrendRadar 配置中默认禁用的阮一峰博客可通过 `NEWS_EXTRA_FEEDS=阮一峰的网络日志|http://www.ruanyifeng.com/blog/atom.xml` 单独启用。
 - Anthropic 通过官方 `https://www.anthropic.com/news` 与 `https://www.anthropic.com/research` 页面采集公开文章，不使用第三方伪装成官方的 RSS。
 - TrendRadar 的 11 个平台热榜通过 NewsNow API 单独采集：今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。API 地址和来源列表可在 `.env` 中关闭或覆盖。
-- 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类使用当前配置的 LLM，并与同期论文分析结果合并为综合简报。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
+- 资讯关键词召回覆盖 CAD 软件、CAD 自动化、三维几何、Text-to-CAD、机械设计及工程软件；初筛强制要求 CAD/三维工程相关证据，再由当前配置的 LLM 做语义聚类。旧库中的泛 AI 分类也会从公开资讯列表和后续日报候选中排除。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
 - 同标题报道按标题指纹合并来源；AI 简报会将主题和重点信号关联到原始文章，供打开核验。语义聚类不代表报道事实已独立验证。
-- 可在 `/news` 浏览资讯与语义聚类结果；资讯采集和简报生成由每日综合分析任务统一触发，不再有独立的刷新/生成按钮或单独调度时间。
+- 可在 `/news` 浏览 CAD 相关资讯与语义聚类结果；资讯采集和简报生成由每日综合分析任务统一触发，包括管理员点击“立即执行”的手动任务，不再配置独立刷新频率或独立调度时间。
 - SQLite 适合单机、小规模并发服务。若将来扩成多副本/高并发，再考虑 PostgreSQL 与独立队列。
