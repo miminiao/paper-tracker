@@ -129,6 +129,22 @@ def init_db() -> None:
         UNIQUE(source_id,target_id,relation,source_arxiv_id)
     );
     CREATE INDEX IF NOT EXISTS idx_kg_edges_source ON kg_edges(source_arxiv_id);
+    CREATE TABLE IF NOT EXISTS news_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT NOT NULL UNIQUE,
+        title_hash TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        source_names_json TEXT NOT NULL DEFAULT '[]',
+        source_feed_urls_json TEXT NOT NULL DEFAULT '[]',
+        published_at TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        relevance_score INTEGER NOT NULL DEFAULT 0,
+        mention_count INTEGER NOT NULL DEFAULT 1,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_news_rank ON news_items(relevance_score DESC,published_at DESC);
     """
     with connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -154,6 +170,105 @@ def init_db() -> None:
                 (key, value, stamp),
             )
     rebuild_knowledge_graph()
+
+
+
+def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
+    inserted = 0
+    updated = 0
+    stamp = now_iso()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for item in items:
+            title_hash = str(item.get("title_hash") or "").strip()
+            url = str(item.get("url") or "").strip()
+            title = str(item.get("title") or "").strip()
+            if not title_hash or not url or not title:
+                continue
+            row = conn.execute(
+                "SELECT * FROM news_items WHERE title_hash=? OR url=? LIMIT 1",
+                (title_hash, url),
+            ).fetchone()
+            if row:
+                names = set(json.loads(row["source_names_json"] or "[]"))
+                feeds = set(json.loads(row["source_feed_urls_json"] or "[]"))
+                names.add(str(item.get("source_name") or "未知来源"))
+                feeds.add(str(item.get("source_feed_url") or ""))
+                names.discard("")
+                feeds.discard("")
+                summary = str(item.get("summary") or "")
+                old_summary = str(row["summary"] or "")
+                if len(summary) > len(old_summary):
+                    old_summary = summary[:5000]
+                published = str(item.get("published_at") or row["published_at"] or "")
+                if row["published_at"] and published and published < row["published_at"]:
+                    published = row["published_at"]
+                conn.execute(
+                    """UPDATE news_items SET summary=?,source_names_json=?,source_feed_urls_json=?,
+                       published_at=?,relevance_score=MAX(relevance_score,?),mention_count=?,
+                       last_seen_at=? WHERE id=?""",
+                    (
+                        old_summary, json.dumps(sorted(names), ensure_ascii=False),
+                        json.dumps(sorted(feeds), ensure_ascii=False), published,
+                        int(item.get("relevance_score") or 0), max(1, len(names)), stamp, row["id"],
+                    ),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT OR IGNORE INTO news_items(
+                       url,title_hash,title,summary,source_names_json,source_feed_urls_json,
+                       published_at,category,relevance_score,mention_count,first_seen_at,last_seen_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        url, title_hash, title[:1000], str(item.get("summary") or "")[:5000],
+                        json.dumps([str(item.get("source_name") or "未知来源")], ensure_ascii=False),
+                        json.dumps([str(item.get("source_feed_url") or "")] if item.get("source_feed_url") else [], ensure_ascii=False),
+                        str(item.get("published_at") or ""), str(item.get("category") or ""),
+                        int(item.get("relevance_score") or 0), 1, stamp, stamp,
+                    ),
+                )
+                if conn.execute("SELECT changes()").fetchone()[0]:
+                    inserted += 1
+        conn.commit()
+    return {"inserted": inserted, "updated": updated}
+
+
+def list_news(
+    page: int = 1, page_size: int = 30, query: str = "", category: str = "",
+) -> dict[str, Any]:
+    clauses = []
+    params: list[Any] = []
+    if query:
+        clauses.append("(title LIKE ? OR summary LIKE ? OR source_names_json LIKE ?)")
+        term = "%" + query + "%"
+        params.extend([term, term, term])
+    if category:
+        clauses.append("category=?")
+        params.append(category)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    offset = (page - 1) * page_size
+    with connect() as conn:
+        total = conn.execute("SELECT COUNT(*) AS n FROM news_items" + where, params).fetchone()["n"]
+        rows = conn.execute(
+            "SELECT * FROM news_items" + where + " ORDER BY relevance_score DESC,published_at DESC,id DESC LIMIT ? OFFSET ?",
+            [*params, page_size, offset],
+        ).fetchall()
+        categories = conn.execute(
+            "SELECT category,COUNT(*) AS total FROM news_items GROUP BY category ORDER BY total DESC,category"
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["source_names"] = json.loads(item.pop("source_names_json") or "[]")
+        item["source_feed_urls"] = json.loads(item.pop("source_feed_urls_json") or "[]")
+        result.append(item)
+    return {
+        "items": result, "total": total, "page": page, "page_size": page_size,
+        "pages": (total + page_size - 1) // page_size,
+        "categories": [{"category": row["category"], "total": row["total"]} for row in categories],
+    }
+
 
 def get_setting(key: str, default: str = "") -> str:
     with connect() as conn:
