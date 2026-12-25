@@ -7,14 +7,14 @@ Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生�
 ## 功能
 
 - 每日从 arXiv 检索 CAD 原生研究，以及可迁移到 CAD 的 3D / AI / 几何研究。
-- 使用 DeepSeek 的 OpenAI 兼容接口分析论文，按 CAD 相关性、算法创新和产品影响打分，划分 P0/P1/P2。
+- 使用可配置的 OpenAI 兼容 LLM 接口（DeepSeek、Qwen 等）分析论文，按 CAD 相关性、算法创新和产品影响打分，划分 P0/P1/P2。
 - SQLite 保存论文元数据、摘要、分析结论、任务记录和待发送 outbox。
 - Web 页面浏览历史论文，查看摘要、作者、提交日期、PDF 下载链接、技术贡献、CAD 产品启示、工程成熟度、推送原因，以及从 arXiv 标题/摘要/作者备注中识别的开源代码与数据集线索。
 - 支持按历史日期区间手动补跑，自动跳过已有分析；历史回填只入库，不创建推送。
 - 每日分析和每日推送有独立开关。
 - 聚合 CAD 厂商、通用 AI 研究机构与科技媒体资讯；覆盖 TrendRadar 的 11 个 NewsNow 热榜平台、RSS/Atom 源，以及 Anthropic 官方 News/Research 页面。
 - 可选使用 DeepSeek Search 按主题主动检索全网最新 AI/CAD 动态；默认关闭，可在 .env 启用和定制搜索词。
-- 对近期新闻进行 DeepSeek 语义聚类，生成每日 AI 趋势简报、重点信号、观察方向及 CAD/工业软件启示。
+- 对近期新闻使用当前配置的 LLM 进行语义聚类，生成每日 AI 趋势简报、重点信号、观察方向及 CAD/工业软件启示。
 - 支持对历史论文批量补查开源代码和数据集线索，只更新资源字段，不重新评分、不触发推送。
 - Webhook 失败时 outbox 持久化保留，并按指数退避持续重试；恢复后自动补发。
 - 后台任务和 outbox 状态持久化，容器重启后恢复未完成任务。
@@ -53,12 +53,36 @@ cp .env.example .env
 | APP_USERNAME | Web 页面 Basic Auth 用户名 |
 | APP_PASSWORD | Web 页面密码。请替换示例值，使用长随机密码 |
 | APP_TIMEZONE | 定时任务时区，例如 Asia/Shanghai 或 America/Los_Angeles |
-| OPENAI_API_BASE_URL | DeepSeek OpenAI 兼容 API 地址 |
-| OPENAI_API_MODEL | 你账户可用的 DeepSeek 模型名 |
-| OPENAI_API_KEY | DeepSeek API Key |
+| OPENAI_API_BASE_URL | LLM 的 OpenAI 兼容 API 地址 |
+| OPENAI_API_MODEL | 你账户可用的模型名，例如 DeepSeek 或 Qwen 模型 ID |
+| OPENAI_API_KEY | 当前 LLM 服务商的 API Key |
+| LLM_PROVIDER | `auto`、`deepseek`、`qwen`、`qwen-vllm` 或 `openai-compatible`；默认 `auto` |
+| LLM_THINKING_ENABLED | 是否开启思考模式，默认 `0`（关闭） |
 | PUBLIC_BASE_URL | 通知中的论文详情链接前缀；留空默认 `http://localhost:8000`。若其他用户需要打开链接，请设置为公网 HTTPS 地址 |
 
-不要把真实 `.env` 提交到 Git。DeepSeek API Key 保存在服务器环境文件中；Webhook URL 在管理界面中配置，并持久化保存在 SQLite 数据卷内。
+不要把真实 `.env` 提交到 Git。LLM API Key 保存在服务器环境文件中；Webhook URL 在管理界面中配置，并持久化保存在 SQLite 数据卷内。
+
+### LLM 服务商与思考模式
+
+`LLM_PROVIDER=auto` 会根据 `OPENAI_API_BASE_URL` 的域名或模型 ID 自动识别 DeepSeek / Qwen；无法识别时按普通 OpenAI 兼容接口处理。也可显式指定：
+- `deepseek`：使用 `thinking.type=enabled/disabled`。
+- `qwen`：阿里云百炼 OpenAI 兼容接口，使用 `enable_thinking=true/false`。
+- `qwen-vllm`：使用 vLLM 的 `chat_template_kwargs.enable_thinking`。
+- `openai-compatible`：不附加厂商专属 thinking 参数。
+
+思考模式默认关闭（`LLM_THINKING_ENABLED=0`），保持此前的调用行为。需要开启时设为 `1`，前提是所选模型支持该能力。
+
+阿里云百炼 Qwen 示例：
+
+```dotenv
+OPENAI_API_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+OPENAI_API_MODEL=qwen-plus
+OPENAI_API_KEY=你的百炼API密钥
+LLM_PROVIDER=auto
+LLM_THINKING_ENABLED=0
+```
+
+国际站可使用 `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`。
 
 其他可选变量：
 - `ANALYSIS_HOUR` / `ANALYSIS_MINUTE`：每日分析时间，默认 08:00。
@@ -144,7 +168,7 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 
 - 页面可选择起止日期，单次范围最多 366 天。
 - 检索 arXiv 的提交日期，包含 CAD 设计、B-rep/几何表示、CAD Agent/代码生成及可迁移 3D 方法。
-- 论文元数据先入库；只有数据库中尚无分析记录的论文才会调用 DeepSeek。
+- 论文元数据先入库；只有数据库中尚无分析记录的论文才会调用配置的 LLM。
 - 历史补跑分析结果写入论文库，标记来源为 backfill。
 - **历史补跑永远不会创建 outbox，也不会调用 Webhook。**
 - 重复提交同一时间范围不会重复分析已经分析过的论文。
@@ -193,7 +217,7 @@ python -m unittest discover -s tests -v
 uvicorn paper_tracker.main:app --app-dir src --reload
 ```
 
-需要通过 `OPENAI_API_KEY`、`OPENAI_API_BASE_URL`、`OPENAI_API_MODEL` 提供 DeepSeek 凭证；Webhook 地址在管理界面添加。单元测试不调用外部服务。
+需要通过 `OPENAI_API_KEY`、`OPENAI_API_BASE_URL`、`OPENAI_API_MODEL` 提供所选 LLM 服务商的凭证；Webhook 地址在管理界面添加。单元测试不调用外部服务。
 
 ## 研究评分原则
 
@@ -212,7 +236,7 @@ uvicorn paper_tracker.main:app --app-dir src --reload
 - 内置 RSS 包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI、TechCrunch AI，以及 TrendRadar 默认启用的 Hacker News 和 Yahoo Finance。TrendRadar 配置中默认禁用的阮一峰博客可通过 `NEWS_EXTRA_FEEDS=阮一峰的网络日志|http://www.ruanyifeng.com/blog/atom.xml` 单独启用。
 - Anthropic 通过官方 `https://www.anthropic.com/news` 与 `https://www.anthropic.com/research` 页面采集公开文章，不使用第三方伪装成官方的 RSS。
 - TrendRadar 的 11 个平台热榜通过 NewsNow API 单独采集：今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。API 地址和来源列表可在 `.env` 中关闭或覆盖。
-- 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类和趋势摘要使用 DeepSeek。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
+- 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类和趋势摘要使用当前配置的 LLM。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
 - 同标题报道按标题指纹合并来源；AI 简报会将主题和重点信号关联到原始文章，供打开核验。语义聚类不代表报道事实已独立验证。
 - 可在 `/news` 浏览资讯；管理员首页可手动刷新、生成简报和补查资源。默认启动时尝试刷新资讯和当日简报，之后按 `NEWS_REFRESH_HOURS` 与每日简报时间运行。
 - SQLite 适合单机、小规模并发服务。若将来扩成多副本/高并发，再考虑 PostgreSQL 与独立队列。
