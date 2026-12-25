@@ -20,6 +20,22 @@ class NewsFeedTests(unittest.TestCase):
         self.assertGreaterEqual(items[0]["relevance_score"], 80)
         self.assertIn("generative AI", items[0]["summary"])
 
+    def test_feed_collector_keeps_only_recent_dated_articles(self):
+        now = news.datetime.now(news.timezone.utc)
+        recent_date = (now - news.timedelta(hours=2)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+        old_date = (now - news.timedelta(hours=40)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+        xml = (
+            "<rss><channel>"
+            f"<item><title>AI agent for parametric CAD</title><link>https://example.org/recent</link><description>CAD automation</description><pubDate>{recent_date}</pubDate></item>"
+            f"<item><title>Old CAD automation research</title><link>https://example.org/old</link><description>CAD automation</description><pubDate>{old_date}</pubDate></item>"
+            "<item><title>Undated CAD automation story</title><link>https://example.org/undated</link><description>CAD automation</description></item>"
+            "</channel></rss>"
+        ).encode()
+        response = type("Response", (), {"content":xml,"raise_for_status":lambda self:None})()
+        with patch.object(news.requests, "get", return_value=response):
+            items, error = news._fetch_feed("CAD feed", "https://example.org/feed", now-news.timedelta(hours=36), 20)
+        self.assertIsNone(error)
+        self.assertEqual([item["url"] for item in items], ["https://example.org/recent"])
     def test_parses_atom_link_and_date(self):
         xml = b"""<?xml version='1.0' encoding='UTF-8'?>
         <feed xmlns='http://www.w3.org/2005/Atom'><entry>
