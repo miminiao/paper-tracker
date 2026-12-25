@@ -129,6 +129,31 @@ class DatabaseTests(unittest.TestCase):
             tagged = conn.execute("SELECT ai_cluster_id FROM news_items WHERE id=?", (article["id"],)).fetchone()
         self.assertEqual(tagged["ai_cluster_id"], "frontier-ai")
 
+        # Regenerating the same day's digest clears associations from the previous
+        # run before applying the new clusters.
+        another = {
+            **item_a,
+            "title_hash": "another-title-hash",
+            "url": "https://source-c.example/story",
+            "title": "Another AI engineering story",
+            "source_name": "Source C",
+        }
+        db.store_news_items([another])
+        another_article = next(
+            row for row in db.list_news()["items"] if row["url"] == "https://source-c.example/story"
+        )
+        db.save_news_digest("2026-12-25", {
+            "overview": "Updated digest.",
+            "article_ids": [another_article["id"]],
+            "clusters": [{
+                "id": "second-topic", "label": "Second topic",
+                "summary": "New cluster.", "article_ids": [another_article["id"]],
+            }],
+        }, "test-model", 1)
+        with db.connect() as conn:
+            previous = conn.execute("SELECT ai_cluster_id FROM news_items WHERE id=?", (article["id"],)).fetchone()
+        self.assertEqual(previous["ai_cluster_id"], "")
+
     def test_resource_check_queue_selects_legacy_analysis_and_preserves_scores(self):
         item = self.sample_analysis()
         db.save_analysis("2401.00001", item, "test-model", "daily")
