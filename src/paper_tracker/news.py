@@ -55,6 +55,8 @@ CAD_TERMS = (
     "b-rep", "brep", "boundary representation", "geometry kernel",
     "parametric modeling", "parametric modelling", "solid modeling",
     "solid modelling", "3d modeling", "3d modelling", "product design",
+    "工业软件", "计算机辅助设计", "三维cad", "机械设计", "参数化设计",
+    "三维建模", "几何建模", "数字化设计", "产品设计",
 )
 AI_TERMS = (
     "artificial intelligence", "machine learning", "deep learning",
@@ -64,12 +66,17 @@ AI_TERMS = (
     "anthropic", "claude", "openai", "chatgpt", "gpt-", "gemini",
     "deepseek", "llama", "qwen", "mistral", "copilot", "cursor",
     "windsurf", "codex", "hugging face", "frontier model", "reasoning model",
-    "ai model", "model release", "computer use",
+    "ai model", "model release", "computer use", "aigc",
+    "人工智能", "大模型", "语言模型", "智能体", "生成式ai", "生成式人工智能",
+    "多模态", "深度学习", "机器学习", "强化学习", "推理模型", "模型训练",
+    "模型发布", "开源模型", "ai模型", "计算机视觉", "视觉语言模型",
+    "具身智能", "ai编程", "代码生成", "智能编程", "智能助手",
 )
 ENGINEERING_TERMS = (
     "engineering", "manufacturing", "robotics", "3d", "geometry",
     "simulation", "digital twin", "industrial", "design automation",
-    "computer vision", "spatial computing",
+    "computer vision", "spatial computing", "工程", "研发", "制造",
+    "机器人", "工业", "仿真", "数字孪生",
 )
 
 TAG_RE = re.compile(r"<[^>]+>")
