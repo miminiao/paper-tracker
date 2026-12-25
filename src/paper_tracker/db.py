@@ -237,19 +237,23 @@ def init_db() -> None:
             active_webhooks = conn.execute(
                 "SELECT * FROM webhooks WHERE enabled=1 ORDER BY id"
             ).fetchall()
-            pending_deliveries = conn.execute(
-                "SELECT id FROM deliveries WHERE status IN ('pending','sending') ORDER BY id"
+            legacy_deliveries = conn.execute(
+                """SELECT id,status,attempts,next_attempt_at,last_error,created_at,sent_at
+                   FROM deliveries WHERE status IN ('pending','sending','sent') ORDER BY id"""
             ).fetchall()
-            for delivery in pending_deliveries:
+            for delivery in legacy_deliveries:
                 for webhook in active_webhooks:
+                    migrated_status = "sent" if delivery["status"] == "sent" else "pending"
                     conn.execute(
                         """INSERT OR IGNORE INTO webhook_deliveries(
                              delivery_id,webhook_id,webhook_name,webhook_url,webhook_format,
-                             status,attempts,next_attempt_at,created_at
-                           ) VALUES(?,?,?,?,?,'pending',0,?,?)""",
+                             status,attempts,next_attempt_at,last_error,created_at,sent_at
+                           ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                         (
                             delivery["id"], webhook["id"], webhook["name"], webhook["url"],
-                            webhook["format"], stamp, stamp,
+                            webhook["format"], migrated_status, delivery["attempts"],
+                            delivery["next_attempt_at"], delivery["last_error"],
+                            delivery["created_at"], delivery["sent_at"] if migrated_status == "sent" else None,
                         ),
                     )
             conn.execute(
