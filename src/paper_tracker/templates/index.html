@@ -27,6 +27,20 @@
       <div id="settingsFeedback" class="feedback" aria-live="polite"></div>
     </section>
     <section class="panel">
+      <div class="section-heading"><div><div class="eyebrow">ON-DEMAND ACTIONS</div><h2>手动触发任务</h2></div><span class="pill neutral">后台执行</span></div>
+      <div class="switch-grid">
+        <div class="switch-card">
+          <span class="switch-copy"><strong>立即抓取</strong><small>抓取最近 7 天 CAD + AI 论文元数据并写入论文库，不调用 AI 分析。</small></span>
+          <button class="button primary" type="button" id="fetchNowButton">立即抓取</button>
+        </div>
+        <div class="switch-card">
+          <span class="switch-copy"><strong>立即分析</strong><small>分析论文库内所有待分析论文。达到推送阈值的结果进入推送队列，是否发送由推送开关控制。</small></span>
+          <button class="button primary" type="button" id="analyzeNowButton">立即分析</button>
+        </div>
+      </div>
+      <div id="manualActionFeedback" class="feedback" aria-live="polite"></div>
+    </section>
+    <section class="panel">
       <div class="section-heading"><div><div class="eyebrow">HISTORICAL BACKFILL</div><h2>手动补跑历史论文</h2></div><span class="pill neutral">只入库，不推送</span></div>
       <p class="muted">选择 arXiv 提交日期范围。系统会检索符合 CAD + AI 主题的论文，只分析数据库中尚未分析的记录，已分析论文自动跳过。</p>
       <form id="backfillForm" class="backfill-form">
