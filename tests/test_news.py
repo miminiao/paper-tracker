@@ -60,16 +60,16 @@ class NewsFeedTests(unittest.TestCase):
         self.assertEqual(category, "CAD × AI")
         self.assertGreater(score, 0)
 
-    def test_chinese_general_ai_news_is_recognized_without_cad_terms(self):
+    def test_chinese_general_ai_news_without_cad_context_is_ignored(self):
         category, score = news.score_news(
             "国产大模型发布新一代推理模型",
             "多模态能力和智能体工具调用取得新进展。",
             "知乎热榜",
         )
-        self.assertEqual(category, "AI 前沿动态")
-        self.assertGreater(score, 0)
+        self.assertEqual(category, "")
+        self.assertEqual(score, 0)
 
-    def test_general_frontier_ai_news_is_included(self):
+    def test_general_frontier_ai_news_is_ignored_without_cad_context(self):
         category, score = news.score_news(
             "Anthropic introduces a new Claude model",
             "A model update with improved reasoning.",
@@ -100,9 +100,9 @@ class NewsFeedTests(unittest.TestCase):
             "json": lambda self: {
                 "results": [
                     {
-                        "title": "A new frontier reasoning model is released",
+                        "title": "An AI agent automates parametric CAD modeling",
                         "url": "https://example.org/reasoning-model",
-                        "summary": "A new AI model with improved reasoning.",
+                        "summary": "Generative AI for 3D mechanical design workflows.",
                         "date": "2026-12-25T08:00:00Z",
                         "rerank_score": 2.7,
                         "site_name": "Example Research",
@@ -124,7 +124,7 @@ class NewsFeedTests(unittest.TestCase):
         cutoff = news.datetime.now(news.timezone.utc) - news.timedelta(days=2)
         with patch.object(news.requests, "post", return_value=response) as post:
             items, error = news._fetch_deepseek_web_search(
-                "latest frontier AI model releases",
+                "CAD AI agent parametric modeling",
                 cutoff,
                 "https://api.deepseek.com",
                 "test-key",
@@ -132,7 +132,7 @@ class NewsFeedTests(unittest.TestCase):
             )
         self.assertIsNone(error)
         self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]["category"], "AI 前沿动态")
+        self.assertEqual(items[0]["category"], "CAD × AI")
         self.assertEqual(items[0]["source_name"], "Example Research")
         self.assertIn("after:", post.call_args.kwargs["json"]["query"])
         self.assertLessEqual(len(post.call_args.kwargs["json"]["query"]), 128)
