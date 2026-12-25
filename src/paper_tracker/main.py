@@ -121,6 +121,12 @@ async def lifespan(app: FastAPI):
         process_outbox, "interval", seconds=30, id="outbox-worker",
         max_instances=1, coalesce=True, replace_existing=True,
     )
+
+    # Retention-only maintenance; this does not fetch or refresh news.
+    scheduler.add_job(
+        db.prune_news_data, "interval", hours=1, id="news-retention",
+        max_instances=1, coalesce=True, replace_existing=True,
+    )
     scheduler.add_job(
         enqueue_daily_analysis,
         CronTrigger(hour=analysis_hour, minute=analysis_minute, timezone=zone),
