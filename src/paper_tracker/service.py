@@ -230,14 +230,30 @@ def _digest_text(payload: dict[str, Any], markdown: bool, max_bytes: int | None 
         priority = item.get("priority", "")
         published = str(item.get("published") or "")[:10]
         resource_links = []
-        for key, label in (("code_resources", "代码"), ("dataset_resources", "数据集")):
+        for status_key, key, label in (
+            ("code_status", "code_resources", "开源代码"),
+            ("dataset_status", "dataset_resources", "数据集"),
+        ):
+            resources = [
+                resource for resource in (item.get(key) or [])
+                if isinstance(resource, dict)
+            ]
             urls = [
                 str(resource.get("url") or "").strip()
-                for resource in item.get(key) or []
-                if isinstance(resource, dict) and str(resource.get("url") or "").startswith(("https://", "http://"))
+                for resource in resources
+                if str(resource.get("url") or "").startswith(("https://", "http://"))
+            ]
+            names = [
+                str(resource.get("name") or "").strip()
+                for resource in resources
+                if str(resource.get("name") or "").strip()
             ]
             if urls:
-                resource_links.append(f"{label}：" + ", ".join(urls[:2]))
+                resource_links.append(f"{label}链接：" + ", ".join(urls[:2]))
+            elif names:
+                resource_links.append(f"{label}线索（未提供链接）：" + "、".join(names[:3]))
+            elif item.get(status_key) == "not_mentioned":
+                resource_links.append(f"{label}：论文元信息未提及")
         if markdown:
             block_lines = [f"**{index}. [{title}]({detail_url})**", f"评分 {score}/10 · {priority} · {published}"]
             if summary:
