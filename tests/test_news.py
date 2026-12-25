@@ -42,12 +42,59 @@ class NewsFeedTests(unittest.TestCase):
 
     def test_custom_feed_configuration(self):
         with patch.dict("os.environ", {
-            "NEWS_FEEDS": "CAD Source|https://example.org/cad.xml;AI Source|https://example.org/ai.xml"
+            "NEWS_FEEDS": "CAD Source|https://example.org/cad.xml;AI Source|https://example.org/ai.xml",
+            "NEWS_EXTRA_FEEDS": "Extra Source|https://extra.example/feed.xml",
         }):
             self.assertEqual(news.configured_feeds(), [
                 ("CAD Source", "https://example.org/cad.xml"),
                 ("AI Source", "https://example.org/ai.xml"),
+                ("Extra Source", "https://extra.example/feed.xml"),
             ])
+
+    def test_general_frontier_ai_news_is_included(self):
+        category, score = news.score_news(
+            "Anthropic introduces a new Claude model",
+            "A model update with improved reasoning.",
+            "Anthropic News",
+        )
+        self.assertEqual(category, "AI 前沿动态")
+        self.assertGreater(score, 0)
+
+    def test_anthropic_official_listing_page_extracts_article_links_and_dates(self):
+        html = b"""<!doctype html><html><body>
+        <time>Sep 24, 2026</time>
+        <a href="/news/claude-new-model">Introducing Claude: a new model for reasoning</a>
+        <a href="https://evil.example/news/fake">Anthropic announces a fake link</a>
+        </body></html>"""
+        items = news.parse_anthropic_page(
+            html, "Anthropic News", "https://www.anthropic.com/news"
+        )
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["url"], "https://www.anthropic.com/news/claude-new-model")
+        self.assertEqual(items[0]["source_name"], "Anthropic News")
+        self.assertTrue(items[0]["published_at"].startswith("2026-09-24"))
+
+    def test_newsnow_trendradar_hotlist_filters_expected_domains(self):
+        payload = {
+            "items": [
+                {
+                    "title": "Claude AI model release",
+                    "url": "https://www.baidu.com/hot/claude",
+                    "pubDate": 1790000000000,
+                    "extra": {"info": "A new AI model release"},
+                },
+                {
+                    "title": "Claude fake-domain link",
+                    "url": "https://evil.example/claude",
+                    "extra": {"info": "AI model"},
+                },
+            ]
+        }
+        items = news._parse_newsnow_items(payload, "baidu", "https://newsnow.example/api/s")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["source_name"], "百度热搜")
+        self.assertEqual(items[0]["category"], "AI 前沿动态")
+        self.assertEqual(items[0]["url"], "https://www.baidu.com/hot/claude")
 
 
 if __name__ == "__main__":
