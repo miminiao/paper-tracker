@@ -376,20 +376,21 @@ def run_manual_push_job(job: dict[str, Any]) -> str:
         if not enabled:
             return "尚未配置已启用的 Webhook，请先在管理界面添加并启用推送目标。"
 
+    db.expedite_pending_webhook_deliveries(
+        int(webhook_id) if webhook_id is not None else None
+    )
     sent = 0
     failed = 0
-    processed = 0
     for _ in range(500):
         result = deliver_one(force=True, webhook_id=int(webhook_id) if webhook_id is not None else None)
         if result is None:
             break
-        processed += 1
         if result == "sent":
             sent += 1
         else:
             failed += 1
     name = f"（目标 Webhook #{int(webhook_id)}）" if webhook_id is not None else "（全部已启用目标）"
-    return f"立即推送完成{name}：成功 {sent} 条，失败 {failed} 条；失败目标会按重试策略自动重试。";
+    return f"立即推送完成{name}：成功 {sent} 条，失败 {failed} 条；失败目标会按重试策略自动重试。"
 
 
 def run_pending_analysis_job(job: dict[str, Any]) -> str:
