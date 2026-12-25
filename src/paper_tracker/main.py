@@ -81,6 +81,8 @@ def process_one_job() -> None:
             message = service.run_fetch_job(job)
         elif job["kind"] == "manual_analysis":
             message = service.run_pending_analysis_job(job)
+        elif job["kind"] == "manual_push":
+            message = service.run_manual_push_job(job)
         else:
             raise ValueError("Unsupported job kind: " + str(job["kind"]))
         db.finish_job(int(job["id"]), message)
@@ -306,7 +308,7 @@ async def api_trigger_fetch():
     return {
         "job_id": job_id,
         "status": "pending",
-        "message": "已加入立即抓取队列：抓取最近 7 天论文元数据，不调用 AI 分析。",
+        "message": f"已加入立即抓取队列：抓取最近 {service.daily_fetch_days()} 天论文元数据，不调用 AI 分析。",
     }
 
 
@@ -319,6 +321,18 @@ async def api_trigger_analysis():
         "job_id": job_id,
         "status": "pending",
         "message": "已加入立即分析队列：分析论文库内所有待分析论文，合格结果按推送开关处理。",
+    }
+
+
+@admin.post("/api/actions/push", status_code=202)
+async def api_trigger_push():
+    job_id = db.create_job_if_not_active("manual_push", {})
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="立即推送任务已在队列中或正在运行")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": "已加入立即推送队列：尝试发送当前所有到期的待推送消息；此手动操作不受每日自动推送开关限制。",
     }
 
 
