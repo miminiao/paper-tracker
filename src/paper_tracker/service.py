@@ -117,6 +117,16 @@ def _news_brief_text(digest: dict[str, Any], markdown: bool) -> str:
     if implications:
         lines.append("对 CAD / 工业软件的启示")
         lines.extend(f"- {item}" for item in implications[:4])
+    articles = digest.get("articles") if isinstance(digest.get("articles"), list) else []
+    if articles:
+        lines.append("资讯原文")
+        for article in articles[:6]:
+            if not isinstance(article, dict):
+                continue
+            title = _clip_utf8(article.get("title") or "资讯原文", 100)
+            url = str(article.get("url") or "").strip()
+            if url.startswith(("https://", "http://")):
+                lines.append(f"- [{title}]({url})" if markdown else f"- {title}：{url}")
     return "\n".join(lines).strip()
 
 
@@ -349,6 +359,9 @@ def send_webhook(delivery: dict[str, Any], webhook: dict[str, Any]) -> None:
             "title": payload.get("title", "CAD + AI 每日研究情报"),
             "text": message,
             "count": payload.get("count", len(payload.get("papers") or [])),
+            "paper_count": payload.get("paper_count", len(payload.get("papers") or [])),
+            "news_count": payload.get("news_count", 0),
+            "news_digest": payload.get("news_digest") or {},
             "papers": [{
                 "arxiv_id": item.get("arxiv_id"),
                 "title": item.get("title"),
@@ -493,9 +506,7 @@ def run_daily_briefing_job(job: dict[str, Any], source: str = "daily") -> str:
         analysis_source=analysis_source,
     )
     news_count = max(0, int(digest.get("article_count") or 0))
-    has_news_digest = bool(
-        news_count or digest.get("overview") or digest.get("clusters") or digest.get("signals")
-    )
+    has_news_digest = bool(news_count or digest.get("clusters") or digest.get("signals"))
     delivery_id = None
     if qualified or has_news_digest:
         payload = _make_delivery_payload(qualified, period, digest)
