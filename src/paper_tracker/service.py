@@ -334,7 +334,6 @@ def run_resource_check_job(job: dict[str, Any]) -> str:
         comments = {
             paper["arxiv_id"]: paper.get("comment", "")
             for paper in metadata
-            if paper.get("comment")
         }
         refreshed_comments = db.update_paper_comments(comments)
     except Exception as exc:
