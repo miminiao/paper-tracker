@@ -212,24 +212,6 @@ def init_db() -> None:
                 "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,?,?)",
                 (key, value, stamp),
             )
-        # Import legacy environment settings exactly once, so existing installations
-        # keep their current destination after moving webhook management into the UI.
-        migrated = conn.execute(
-            "SELECT value FROM settings WHERE key='webhook_legacy_imported'"
-        ).fetchone()
-        if migrated is None:
-            legacy_url = os.getenv("WEBHOOK_URL", "").strip()
-            legacy_format = os.getenv("WEBHOOK_FORMAT", "generic").strip().lower() or "generic"
-            if legacy_url and legacy_format in {"generic", "feishu", "wecom", "welink"}:
-                conn.execute(
-                    """INSERT INTO webhooks(name,url,format,enabled,created_at,updated_at)
-                       VALUES(?,?,?,?,?,?)""",
-                    ("从旧环境配置导入", legacy_url, legacy_format, 1, stamp, stamp),
-                )
-            conn.execute(
-                "INSERT INTO settings(key,value,updated_at) VALUES('webhook_legacy_imported','1',?)",
-                (stamp,),
-            )
         targets_migrated = conn.execute(
             "SELECT value FROM settings WHERE key='webhook_targets_migrated'"
         ).fetchone()
@@ -1073,8 +1055,7 @@ def expedite_pending_webhook_deliveries(webhook_id: int | None = None) -> int:
 
 
 def create_delivery(period_key: str, payload: dict[str, Any], arxiv_ids: list[str]) -> int | None:
-    if not arxiv_ids:
-        return None
+    """Create one combined daily brief, even when it contains news but no papers."""
     stamp = now_iso()
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
