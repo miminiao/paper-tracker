@@ -2,8 +2,8 @@ import hashlib
 import html
 import os
 import re
-import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -166,6 +166,30 @@ def score_news(title: str, summary: str, source_name: str = "") -> tuple[str, in
     return "", 0
 
 
+def _fetch_feed(
+    name: str,
+    url: str,
+    cutoff: datetime,
+    max_per_feed: int,
+) -> tuple[list[dict[str, Any]], str | None]:
+    try:
+        response = requests.get(
+            url,
+            timeout=15,
+            headers={"User-Agent": "PaperTracker-CAD-AI/1.0 (+self-hosted RSS aggregator)"},
+        )
+        response.raise_for_status()
+        entries = parse_feed(response.content, name, url)
+        recent = [
+            item for item in entries
+            if not item["published_at"] or _parse_date(item["published_at"]) >= cutoff
+        ]
+        recent.sort(key=lambda item: item["published_at"], reverse=True)
+        return recent[:max_per_feed], None
+    except (requests.RequestException, ET.ParseError, ValueError) as exc:
+        return [], f"{name}: {str(exc)[:180]}"
+
+
 def fetch_and_store(job: dict[str, Any] | None = None) -> str:
     enabled = os.getenv("NEWS_ENABLED", "1").strip().lower()
     if enabled in {"0", "false", "no", "off"}:
@@ -182,27 +206,20 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
         raise RuntimeError("No valid NEWS_FEEDS configured")
     cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
     all_items: list[dict[str, Any]] = []
-    successes = 0
     failures: list[str] = []
-    session = requests.Session()
-    session.headers.update({"User-Agent": "PaperTracker-CAD-AI/1.0 (+self-hosted RSS aggregator)"})
 
-    for name, url in feeds:
-        try:
-            response = session.get(url, timeout=25)
-            response.raise_for_status()
-            entries = parse_feed(response.content, name, url)
-            recent = [
-                item for item in entries
-                if not item["published_at"] or _parse_date(item["published_at"]) >= cutoff
-            ]
-            recent.sort(key=lambda item: item["published_at"], reverse=True)
-            all_items.extend(recent[:max_per_feed])
-            successes += 1
-        except (requests.RequestException, ET.ParseError, ValueError) as exc:
-            failures.append(f"{name}: {str(exc)[:180]}")
-        time.sleep(0.2)
+    with ThreadPoolExecutor(max_workers=min(10, len(feeds))) as executor:
+        futures = [
+            executor.submit(_fetch_feed, name, url, cutoff, max_per_feed)
+            for name, url in feeds
+        ]
+        for future in as_completed(futures):
+            items, error = future.result()
+            all_items.extend(items)
+            if error:
+                failures.append(error)
 
+    successes = len(feeds) - len(failures)
     if successes == 0:
         raise RuntimeError("All RSS/Atom feeds failed: " + "; ".join(failures[:5]))
 
