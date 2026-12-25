@@ -1426,7 +1426,7 @@ def overview() -> dict[str, Any]:
                 (SELECT COUNT(*) FROM papers) AS papers,
                 (SELECT COUNT(*) FROM analyses) AS analyzed,
                 (SELECT COUNT(*) FROM analyses WHERE score>=5) AS qualified,
-                (SELECT COUNT(*) FROM deliveries WHERE status='pending') AS pending_deliveries,
+                (SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')) AS pending_deliveries,
                 (SELECT COUNT(*) FROM deliveries WHERE status='sent') AS sent_deliveries,
                 (SELECT COUNT(*) FROM jobs WHERE status IN ('pending','running','failed')) AS active_jobs"""
         ).fetchone()
