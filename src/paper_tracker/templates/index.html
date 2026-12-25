@@ -30,12 +30,8 @@
       <div class="section-heading"><div><div class="eyebrow">ON-DEMAND ACTIONS</div><h2>手动触发任务</h2></div><span class="pill neutral">后台执行</span></div>
       <div class="switch-grid">
         <div class="switch-card">
-          <span class="switch-copy"><strong>立即抓取</strong><small>抓取最近 7 天 CAD + AI 论文元数据并写入论文库，不调用 AI 分析。</small></span>
-          <button class="button primary" type="button" id="fetchNowButton">立即抓取</button>
-        </div>
-        <div class="switch-card">
-          <span class="switch-copy"><strong>立即分析</strong><small>分析论文库内所有待分析论文。达到推送阈值的结果进入推送队列，是否发送由推送开关控制。</small></span>
-          <button class="button primary" type="button" id="analyzeNowButton">立即分析</button>
+          <span class="switch-copy"><strong>立即抓取并分析</strong><small>先抓取最近配置天数的 CAD + AI 论文并写入论文库，再分析论文库内所有待分析论文；合格结果是否发送由每日推送开关控制。</small></span>
+          <button class="button primary" type="button" id="collectAnalyzeNowButton">立即抓取并分析</button>
         </div>
         <div class="switch-card">
           <span class="switch-copy"><strong>立即推送</strong><small>立即发送当前到期的待推送消息；即使关闭每日自动推送，也可手动执行。</small></span>
