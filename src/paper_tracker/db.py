@@ -258,10 +258,33 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE news_items ADD COLUMN {column} {declaration}")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_news_cluster ON news_items(ai_cluster_id,published_at DESC)")
     rebuild_knowledge_graph()
+    prune_news_data()
 
 
+
+def news_candidate_window_hours() -> int:
+    try:
+        return max(1, min(168, int(os.getenv("NEWS_AI_LOOKBACK_HOURS", "36").strip() or "36")))
+    except ValueError as exc:
+        raise ValueError("NEWS_AI_LOOKBACK_HOURS must be an integer") from exc
+
+
+def _news_cutoff(hours: int | None = None) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(hours=hours or news_candidate_window_hours())
+
+
+def prune_news_data(lookback_hours: int | None = None) -> dict[str, int]:
+    """Drop news articles and digest snapshots older than the configured candidate window."""
+    cutoff = _news_cutoff(lookback_hours).isoformat()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        items = conn.execute("DELETE FROM news_items WHERE published_at='' OR published_at<?", (cutoff,)).rowcount
+        digests = conn.execute("DELETE FROM news_digests WHERE created_at<?", (cutoff,)).rowcount
+        conn.commit()
+    return {"news_items_deleted": max(0, items), "news_digests_deleted": max(0, digests)}
 
 def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
+    cutoff = _news_cutoff()
     inserted = 0
     updated = 0
     stamp = now_iso()
@@ -272,6 +295,16 @@ def store_news_items(items: list[dict[str, Any]]) -> dict[str, int]:
             url = str(item.get("url") or "").strip()
             title = str(item.get("title") or "").strip()
             if not title_hash or not url or not title:
+                continue
+            published_at = str(item.get("published_at") or "").strip()
+            try:
+                published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+                if published.tzinfo is None:
+                    published = published.replace(tzinfo=timezone.utc)
+                published_at = published.astimezone(timezone.utc).isoformat()
+            except (TypeError, ValueError):
+                continue
+            if published < cutoff:
                 continue
             row = conn.execute(
                 "SELECT * FROM news_items WHERE title_hash=? OR url=? LIMIT 1",
@@ -383,9 +416,9 @@ def get_recent_news_for_ai(limit: int = 80, lookback_hours: int = 36) -> list[di
                       relevance_score,mention_count
                FROM news_items
                WHERE category IN (""" + placeholders + """)
-                 AND (published_at>=? OR (published_at='' AND last_seen_at>=?))
+                 AND published_at>=?
                ORDER BY relevance_score DESC,published_at DESC,last_seen_at DESC LIMIT ?""",
-            [*NEWS_RELEVANT_CATEGORIES, cutoff, cutoff, max(1, min(300, limit))],
+            [*NEWS_RELEVANT_CATEGORIES, cutoff, max(1, min(300, limit))],
         ).fetchall()
     result = []
     for row in rows:
