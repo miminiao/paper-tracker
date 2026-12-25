@@ -153,6 +153,12 @@ class DatabaseTests(unittest.TestCase):
         with db.connect() as conn:
             previous = conn.execute("SELECT ai_cluster_id FROM news_items WHERE id=?", (article["id"],)).fetchone()
         self.assertEqual(previous["ai_cluster_id"], "")
+        regenerated = db.get_news_digest("2026-12-25")
+        self.assertEqual(regenerated["article_ids"], [another_article["id"]])
+        self.assertEqual(
+            [item["id"] for item in regenerated["articles"]],
+            [another_article["id"]],
+        )
 
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
