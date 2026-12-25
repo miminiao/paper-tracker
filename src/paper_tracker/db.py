@@ -706,10 +706,18 @@ def rebuild_knowledge_graph() -> None:
 def get_knowledge_graph(limit: int = 160) -> dict[str, Any]:
     edge_limit = max(1, min(1000, limit * 5))
     with connect() as conn:
+        relation_count = conn.execute("SELECT COUNT(DISTINCT relation) AS n FROM kg_edges").fetchone()["n"]
+        per_relation = max(1, edge_limit // max(1, int(relation_count or 1)))
         edges = conn.execute(
-            """SELECT source_id,target_id,relation,source_arxiv_id,evidence
-               FROM kg_edges ORDER BY updated_at DESC,edge_id DESC LIMIT ?""",
-            (edge_limit,),
+            """WITH ranked AS (
+                   SELECT source_id,target_id,relation,source_arxiv_id,evidence,updated_at,edge_id,
+                          ROW_NUMBER() OVER(PARTITION BY relation ORDER BY updated_at DESC,edge_id DESC) AS relation_rank
+                   FROM kg_edges
+               )
+               SELECT source_id,target_id,relation,source_arxiv_id,evidence
+               FROM ranked WHERE relation_rank<=?
+               ORDER BY updated_at DESC,edge_id DESC LIMIT ?""",
+            (per_relation, edge_limit),
         ).fetchall()
         node_ids = sorted({row["source_id"] for row in edges} | {row["target_id"] for row in edges})
         if not node_ids:
@@ -730,6 +738,8 @@ def get_knowledge_graph(limit: int = 160) -> dict[str, Any]:
         "nodes": nodes,
         "edges": edge_items,
         "counts": {"nodes": len(nodes), "edges": len(edge_items)},
+        "counts_by_type": {kind: sum(1 for node in nodes if node["type"] == kind) for kind in ("paper", "topic", "code", "dataset")},
+        "counts_by_relation": {kind: sum(1 for edge in edge_items if edge["relation"] == kind) for kind in ("about_topic", "has_code", "uses_dataset")},
         "truncated": len(edge_items) >= edge_limit,
     }
 
