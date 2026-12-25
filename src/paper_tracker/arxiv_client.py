@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 API = "https://export.arxiv.org/api/query"
-ATOM = {"a": "http://www.w3.org/2005/Atom"}
+ATOM = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 OPEN_SEARCH = "{http://a9.com/-/spec/opensearch/1.1/}totalResults"
 PAGE_SIZE = 100
 MAX_RESULTS_PER_QUERY = max(100, int(os.getenv("ARXIV_MAX_RESULTS_PER_QUERY", "2000").strip() or "2000"))
@@ -43,6 +43,7 @@ def parse_feed(content: bytes, matched_query: str = "") -> list[dict]:
             "arxiv_id": aid,
             "title": _clean(entry.findtext("a:title", default="", namespaces=ATOM)),
             "abstract": _clean(entry.findtext("a:summary", default="", namespaces=ATOM)),
+            "comment": _clean(entry.findtext("arxiv:comment", default="", namespaces=ATOM)),
             "authors": [x for x in authors if x],
             "published": published,
             "updated": updated,
