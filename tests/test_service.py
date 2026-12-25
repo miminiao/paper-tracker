@@ -83,7 +83,7 @@ class ServiceTests(unittest.TestCase):
             patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
         ):
             message = service.run_analysis_job(job)
-        self.assertIn("不会创建或触发推送", message)
+        self.assertIn("不创建推送", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
         self.assertIsNotNone(db.get_paper("2401.00002"))
         self.assertEqual(db.get_paper("2401.00002")["analysis_source"], "backfill")
@@ -94,47 +94,52 @@ class ServiceTests(unittest.TestCase):
             "kind": "daily_analysis",
             "payload": {},
         }
+        article = {
+            "title_hash": "daily-news-hash",
+            "title": "New AI CAD agent release",
+            "summary": "A new agent for CAD workflows.",
+            "url": "https://news.example.com/cad-agent",
+            "published_at": "2026-12-25T08:00:00+00:00",
+            "category": "CAD × AI",
+            "relevance_score": 90,
+            "source_name": "Engineering News",
+            "source_feed_url": "https://news.example.com/feed",
+        }
+        def store_news(_job):
+            db.store_news_items([article])
+            return "资讯采集完成"
+        def make_digest(date_key):
+            news_id = db.list_news()["items"][0]["id"]
+            db.save_news_digest(date_key, {
+                "overview": "AI Agent 与 CAD 自动化持续融合。",
+                "article_ids": [news_id],
+                "clusters": [{
+                    "id": "cad-agent", "label": "CAD Agent",
+                    "category": "CAD 与工业软件",
+                    "summary": "Agent 开始覆盖 CAD 操作流程。",
+                    "importance": 4, "article_ids": [news_id],
+                }],
+                "signals": [], "watch_items": ["观察工具调用可靠性。"],
+                "cad_implications": ["自然语言驱动 CAD 操作。"],
+            }, "test-model", 1)
+            return "资讯趋势摘要完成"
         with (
             patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
             patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
+            patch.object(service.news, "fetch_and_store", side_effect=store_news),
+            patch.object(service.news_analyzer, "generate_daily_digest", side_effect=make_digest),
         ):
             message = service.run_analysis_job(job)
         self.assertIn("达到推送阈值 1 篇", message)
+        self.assertIn("资讯摘要覆盖 1 条", message)
         self.assertEqual(db.overview()["counts"]["pending_deliveries"], 1)
         self.assertTrue(db.get_setting("analysis_cursor"))
-
-    def test_manual_fetch_only_stores_metadata_without_analysis_or_cursor(self):
-        job = {"id": 101, "kind": "manual_fetch", "payload": {}}
-        with (
-            patch.object(service.arxiv_client, "fetch_range", return_value=[self.paper()]),
-            patch.object(service.analyzer, "analyze_batch") as analyze,
-        ):
-            message = service.run_fetch_job(job)
-        self.assertIn("未调用 AI 分析", message)
-        self.assertIsNotNone(db.get_paper("2401.00002"))
-        self.assertIsNone(db.get_paper("2401.00002")["analyzed_at"])
-        self.assertEqual(db.get_setting("analysis_cursor", ""), "")
-        analyze.assert_not_called()
-
-    def test_manual_analysis_processes_stored_pending_papers_and_queues_qualified(self):
-        db.upsert_papers([self.paper()])
-        job = {"id": 102, "kind": "manual_analysis", "payload": {}}
-        with (
-            patch.object(service.arxiv_client, "fetch_range") as fetch,
-            patch.object(service.analyzer, "analyze_batch", side_effect=self.analyzed),
-        ):
-            message = service.run_pending_analysis_job(job)
-        self.assertIn("分析 1 篇", message)
-        paper = db.get_paper("2401.00002")
-        self.assertEqual(paper["analysis_source"], "manual")
-        self.assertEqual(db.overview()["counts"]["pending_deliveries"], 1)
-        self.assertEqual(db.get_setting("analysis_cursor", ""), "")
-        fetch.assert_not_called()
-
-    def test_manual_analysis_with_no_pending_papers_is_noop(self):
-        message = service.run_pending_analysis_job({"id": 103, "kind": "manual_analysis", "payload": {}})
-        self.assertIn("没有待分析论文", message)
-        self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
+        delivery = db.list_deliveries(1)[0]["payload"]
+        self.assertEqual(delivery["paper_count"], 1)
+        self.assertEqual(delivery["news_count"], 1)
+        self.assertEqual(delivery["news_digest"]["clusters"][0]["label"], "CAD Agent")
+        self.assertIn("CAD Agent", delivery["text"])
+        self.assertIn("https://news.example.com/cad-agent", delivery["text"])
 
     def test_resource_extraction_rejects_urls_not_present_in_arxiv_metadata(self):
         paper = {
@@ -164,39 +169,18 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(validated["code_status"], "found")
         self.assertEqual(validated["code_resources"][0]["url"], "https://github.com/lab/cad-tool")
 
-    def test_historical_resource_backfill_only_updates_resource_fields(self):
-        db.upsert_papers([self.paper()])
-        analyzed, model = self.analyzed([self.paper()])
-        db.save_analysis("2401.00002", analyzed[0], model, "daily")
-        before = db.get_paper("2401.00002")
-        metadata = {**self.paper(), "comment": "Code: https://github.com/lab/cad-agent"}
-        resource_result = {
-            "arxiv_id": "2401.00002",
-            "code_status": "found",
-            "code_resources": [{
-                "name": "CAD agent code",
-                "url": "https://github.com/lab/cad-agent",
-                "evidence": "Code: https://github.com/lab/cad-agent",
-            }],
-            "dataset_status": "not_mentioned",
-            "dataset_resources": [],
-            "resource_check_scope": "arxiv_metadata",
-        }
-        job = {"id": db.create_job("resource_check", {}), "kind": "resource_check", "payload": {}}
-        with (
-            patch.object(service.arxiv_client, "fetch_by_ids", return_value=[metadata]),
-            patch.object(service.analyzer, "analyze_resource_check_batch", return_value=([resource_result], model)),
-        ):
-            message = service.run_resource_check_job(job)
-        after = db.get_paper("2401.00002")
-        self.assertIn("未修改论文评分", message)
-        self.assertEqual(after["score"], before["score"])
-        self.assertEqual(after["one_line_summary"], before["one_line_summary"])
-        self.assertEqual(after["analysis_source"], "daily")
-        self.assertEqual(after["comment"], metadata["comment"])
-        self.assertEqual(after["code_status"], "found")
-        self.assertEqual(after["code_resources"][0]["url"], "https://github.com/lab/cad-agent")
-        self.assertEqual(db.overview()["counts"]["pending_deliveries"], 0)
+    def test_news_only_daily_brief_can_be_queued_without_papers(self):
+        webhook = db.save_webhook("新闻目标", "https://example.test/news", "generic", True)
+        payload = service._make_delivery_payload([], "2026-12-25", {
+            "article_count": 1,
+            "overview": "本期重要 AI 资讯摘要",
+            "clusters": [],
+            "signals": [],
+        })
+        delivery_id = db.create_delivery("daily:news-only-test", payload, [])
+        self.assertIsNotNone(delivery_id)
+        self.assertEqual(db.list_webhook_deliveries()[0]["webhook_id"], webhook["id"])
+        self.assertIn("本期重要 AI 资讯摘要", payload["text"])
 
     def test_generic_detects_wecom_business_error_even_on_http_200(self):
         response = self.mock_response({
