@@ -54,7 +54,7 @@ cp .env.example .env
 | OPENAI_API_KEY | DeepSeek API Key |
 | WEBHOOK_URL | 接收日报的 Webhook URL |
 | WEBHOOK_FORMAT | generic / feishu / wecom / welink |
-| PUBLIC_BASE_URL | 对外可访问的服务地址，用于生成通知中的论文详情链接，例如 https://papers.example.com |
+| PUBLIC_BASE_URL | 通知中的论文详情链接前缀；留空默认 `http://localhost:8000`。若其他用户需要打开链接，请设置为公网 HTTPS 地址 |
 
 不要把真实 `.env` 提交到 Git。API Key 和 Webhook URL 只保存在服务器环境文件中。
 
@@ -76,7 +76,7 @@ docker compose logs -f paper-tracker
 
 浏览器打开 `http://127.0.0.1:8000`，使用 `APP_USERNAME` / `APP_PASSWORD` 登录管理员控制台。
 
-普通用户可直接访问 `https://你的域名/library` 浏览论文库，无需登录。通知中的论文详情链接使用 `PUBLIC_BASE_URL` 生成，因此请将其设置为公网用户实际访问的 HTTPS 地址；反向代理也需要将 `/library` 和 `/api/public/*` 路径转发到本服务。
+普通用户可直接访问 `https://你的域名/library` 浏览论文库，无需登录。通知中的论文详情链接使用 `PUBLIC_BASE_URL` 生成；留空时默认 `http://localhost:8000`（仅适用于本机访问）。若其他用户需要打开链接，请设置为公网用户实际访问的 HTTPS 地址；反向代理也需要将 `/library` 和 `/api/public/*` 路径转发到本服务。
 
 ### 3. 数据持久化和备份
 
