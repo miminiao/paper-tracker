@@ -349,7 +349,7 @@ def _fetch_html_source(name: str, url: str, cutoff: datetime, max_per_feed: int)
         entries = parse_anthropic_page(response.content, name, url)
         recent = [
             item for item in entries
-            if not item["published_at"] or _parse_date(item["published_at"]) >= cutoff
+            if item["published_at"] and _parse_date(item["published_at"]) and _parse_date(item["published_at"]) >= cutoff
         ]
         return recent[:max_per_feed], None
     except (requests.RequestException, ValueError) as exc:
@@ -544,7 +544,7 @@ def _fetch_deepseek_web_search(
                 3000,
             )
             published = _parse_date(str(raw.get("date") or ""))
-            if published and published < cutoff:
+            if not published or published < cutoff:
                 continue
             site_name = _clean_text(str(raw.get("site_name") or parsed_url.hostname), 120)
             category, score = score_news(title, summary, site_name)
@@ -602,19 +602,21 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
         return "热点资讯采集已关闭（NEWS_ENABLED=0）。"
 
     try:
-        lookback_days = max(1, min(365, int(os.getenv("NEWS_LOOKBACK_DAYS", "30"))))
+        candidate_hours = max(1, min(168, int(os.getenv("NEWS_AI_LOOKBACK_HOURS", "36").strip() or "36")))
         max_per_feed = max(1, min(200, int(os.getenv("NEWS_MAX_PER_FEED", "60"))))
         newsnow_max = max(1, min(100, int(os.getenv("NEWSNOW_MAX_PER_SOURCE", "35"))))
         newsnow_interval = max(0.5, min(30.0, float(os.getenv("NEWSNOW_REQUEST_INTERVAL_SECONDS", "2"))))
         web_search_count = max(1, min(20, int(os.getenv("NEWS_WEB_SEARCH_COUNT", "8"))))
         web_search_interval = max(0.5, min(30.0, float(os.getenv("NEWS_WEB_SEARCH_INTERVAL_SECONDS", "2"))))
-        web_search_freshness_days = max(1, min(30, int(os.getenv("NEWS_WEB_SEARCH_FRESHNESS_DAYS", "7"))))
     except ValueError as exc:
-        raise ValueError("News collection count, interval, and freshness settings must be numeric") from exc
+        raise ValueError("News collection count, interval, and NEWS_AI_LOOKBACK_HOURS settings must be numeric") from exc
 
+    # Use the same candidate window for collection, LLM analysis, and retention.
+    from . import db
+    db.prune_news_data(candidate_hours)
     feeds = configured_feeds()
     html_sources = configured_html_sources()
-    cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=candidate_hours)
     all_items: list[dict[str, Any]] = []
     failures: list[str] = []
     feed_jobs = []
@@ -663,9 +665,8 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
     elif web_search_queries:
         web_search_attempted = len(web_search_queries)
         for index, query in enumerate(web_search_queries):
-            search_cutoff = datetime.now(timezone.utc) - timedelta(days=web_search_freshness_days)
             items, error = _fetch_deepseek_web_search(
-                query, search_cutoff, web_search_base, web_search_key, web_search_count,
+                query, cutoff, web_search_base, web_search_key, web_search_count,
             )
             all_items.extend(items)
             if error:
@@ -679,11 +680,12 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
         raise RuntimeError("All news sources failed: " + "; ".join(failures[:5]))
 
     counts = db_store(all_items)
+    retention = db.prune_news_data(candidate_hours)
     failure_note = f"；失败来源 {len(failures)} 个" if failures else ""
     return (
         f"热点资讯刷新完成：检查 {successes}/{attempted} 个来源，"
         f"新增 {counts['inserted']} 条、合并更新 {counts['updated']} 条"
-        f"（回溯 {lookback_days} 天）{failure_note}。"
+        f"（仅保留最近 {candidate_hours} 小时，清理旧资讯 {retention['news_items_deleted']} 条）{failure_note}。"
     )
 
 
