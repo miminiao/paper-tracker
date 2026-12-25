@@ -92,7 +92,7 @@ cp .env.example .env
 - `NEWS_WEB_SEARCH_INTERVAL_SECONDS`：主题搜索之间的间隔，默认 2 秒。
 - `NEWS_WEB_SEARCH_FRESHNESS_DAYS`：搜索时间窗口，默认 7 天，范围 1–30。
 - `NEWS_WEB_SEARCH_QUERIES`：可选，分号分隔的自定义搜索主题；留空使用内置通用 AI、Agent、基础设施、机器人/科学发现和 CAD 搜索主题。
-- `RESOURCE_CHECK_MAX_PAPERS`：历史资源补查单次最多处理论文数，默认 5000，范围 1–10000。
+- `RESOURCE_CHECK_MAX_PAPERS`：历史资源补查单次最多处理论文数，默认 500，范围 1–10000；每次处理最近的未检查论文，重复触发可继续处理剩余记录。
 - `RESOURCE_CHECK_BATCH_SIZE`：历史资源补查的 LLM 批次大小，默认 8，范围 1–20。
 
 ### 2. 启动服务
