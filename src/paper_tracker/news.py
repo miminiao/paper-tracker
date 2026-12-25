@@ -410,6 +410,17 @@ def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_it
         )
         response.raise_for_status()
         payload = response.json()
+        if isinstance(payload, dict):
+            api_status = str(payload.get("status") or "").strip().lower()
+            if api_status and api_status not in {"success", "ok", "200"}:
+                raise RuntimeError(f"NewsNow returned status={api_status}")
+            rows = payload.get("items", payload.get("data"))
+            if isinstance(rows, dict):
+                rows = rows.get("items") or rows.get("data")
+            if not isinstance(rows, list):
+                raise RuntimeError("NewsNow response does not contain an items/data list")
+        else:
+            raise RuntimeError("NewsNow response is not a JSON object")
         entries = _parse_newsnow_items(payload, source_id, api_url)
         recent = [
             item for item in entries
@@ -417,7 +428,7 @@ def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_it
         ]
         recent.sort(key=lambda item: item["published_at"], reverse=True)
         return recent[:max_items], None
-    except (requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ValueError, RuntimeError) as exc:
         return [], f"{source_name}: {str(exc)[:180]}"
 
 
