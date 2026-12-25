@@ -36,6 +36,7 @@ class NewsFeedTests(unittest.TestCase):
             items, error = news._fetch_feed("CAD feed", "https://example.org/feed", now-news.timedelta(hours=36), 20)
         self.assertIsNone(error)
         self.assertEqual([item["url"] for item in items], ["https://example.org/recent"])
+
     def test_parses_atom_link_and_date(self):
         xml = b"""<?xml version='1.0' encoding='UTF-8'?>
         <feed xmlns='http://www.w3.org/2005/Atom'><entry>
