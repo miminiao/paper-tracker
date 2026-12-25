@@ -368,64 +368,6 @@ def list_news(
 
 
 
-def get_papers_needing_resource_check(limit: int = 500) -> list[dict[str, Any]]:
-    """Return analysed papers whose open-resource fields still need a first pass."""
-    with connect() as conn:
-        rows = conn.execute(
-            """SELECT p.*,a.score,a.priority,a.topic_tags_json,a.code_status,a.code_resources_json,
-                      a.dataset_status,a.dataset_resources_json,a.resource_check_scope,
-                      a.model,a.analysis_source,a.analyzed_at
-               FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id
-               WHERE a.code_status='not_checked' OR a.dataset_status='not_checked'
-               ORDER BY p.published_at DESC LIMIT ?""",
-            (max(1, min(10000, limit)),),
-        ).fetchall()
-    return [_paper_from_row(row) for row in rows]
-
-
-def update_paper_comments(comments: dict[str, str]) -> int:
-    """Refresh author comments without overwriting stored matching-query metadata."""
-    if not comments:
-        return 0
-    with connect() as conn:
-        conn.executemany(
-            "UPDATE papers SET comment=?,last_seen_at=? WHERE arxiv_id=?",
-            [(str(comment or "")[:3000], now_iso(), arxiv_id) for arxiv_id, comment in comments.items()],
-        )
-        return conn.total_changes
-
-
-def save_resource_check(arxiv_id: str, item: dict[str, Any]) -> None:
-    """Update only resource-check fields; preserve the original paper scoring and analysis."""
-    with connect() as conn:
-        conn.execute(
-            """UPDATE analyses SET code_status=?,code_resources_json=?,dataset_status=?,
-               dataset_resources_json=?,resource_check_scope=? WHERE arxiv_id=?""",
-            (
-                str(item.get("code_status", "uncertain")),
-                json.dumps(item.get("code_resources", []), ensure_ascii=False),
-                str(item.get("dataset_status", "uncertain")),
-                json.dumps(item.get("dataset_resources", []), ensure_ascii=False),
-                str(item.get("resource_check_scope", "arxiv_metadata")),
-                arxiv_id,
-            ),
-        )
-        row = conn.execute(
-            """SELECT p.title,p.url,a.topic_tags_json,a.code_resources_json,a.dataset_resources_json
-               FROM papers p JOIN analyses a ON a.arxiv_id=p.arxiv_id WHERE p.arxiv_id=?""",
-            (arxiv_id,),
-        ).fetchone()
-        if row:
-            _sync_knowledge_graph_conn(
-                conn, arxiv_id, row["title"], row["url"],
-                {
-                    "topic_tags": json.loads(row["topic_tags_json"] or "[]"),
-                    "code_resources": json.loads(row["code_resources_json"] or "[]"),
-                    "dataset_resources": json.loads(row["dataset_resources_json"] or "[]"),
-                },
-            )
-
-
 def get_recent_news_for_ai(limit: int = 80, lookback_hours: int = 36) -> list[dict[str, Any]]:
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=max(1, min(168, lookback_hours)))).isoformat()
     with connect() as conn:
