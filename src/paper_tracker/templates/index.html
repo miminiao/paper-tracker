@@ -8,7 +8,7 @@
 <body>
   <header class="topbar">
     <div><div class="eyebrow">RESEARCH INTELLIGENCE</div><h1>Paper Tracker</h1><p>CAD + AI 研究情报中心</p></div>
-    <div class="top-meta"><span class="live-dot"></span><span id="timezoneLabel">加载中…</span> <a class="button secondary" href="/library">普通用户视图</a> <a class="button secondary" href="/knowledge-graph">知识图谱</a> <a class="button secondary" href="/news">热点资讯</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="timezoneLabel">加载中…</span> <a class="button secondary" href="/library">普通用户视图</a> <a class="button secondary" href="/knowledge-graph">知识图谱</a> <a class="button secondary" href="/news">资讯库</a></div>
   </header>
   <main class="container">
     <section class="stats-grid" id="stats">
@@ -20,32 +20,39 @@
 
     <section class="panel">
       <div class="section-heading">
-        <div><div class="eyebrow">DAILY ANALYSIS</div><h2>每日分析</h2></div>
+        <div><div class="eyebrow">DAILY ANALYSIS</div><h2>每日综合分析</h2></div>
         <span class="muted" id="scheduleLabel"></span>
       </div>
-      <div class="control-row">
-        <label class="switch-card main-switch-card"><span class="switch-copy"><strong>每日自动分析</strong><small>按设定时间从 arXiv 采集论文并调用 DeepSeek 分析。关闭后不再新增每日分析任务。</small></span><input id="analysisToggle" type="checkbox" class="switch"></label>
-        <div class="action-card"><div class="switch-copy"><strong>立即执行</strong><small>抓取最近配置天数的论文，并分析论文库内所有待分析论文。</small></div><button class="button primary" type="button" id="collectAnalyzeNowButton">立即抓取并分析</button></div>
+      <div class="daily-control-line">
+        <label class="switch-card main-switch-card"><span class="switch-copy"><strong>每日自动分析</strong><small>定时采集并分析新论文与资讯，形成一份综合简报。</small></span><input id="analysisToggle" type="checkbox" class="switch"></label>
+        <button class="button primary" type="button" id="analysisNowButton">立即执行</button>
       </div>
-      <p class="hint">每日分析与每日推送相互独立；历史补跑只入库，不会触发推送。</p>
       <div id="settingsFeedback" class="feedback" aria-live="polite"></div>
+      <div id="analysisActionFeedback" class="feedback" aria-live="polite"></div>
       <div class="subsection-heading"><h3>分析执行日志</h3><button class="button text-button" id="refreshButton">刷新</button></div>
       <div id="jobList" class="record-list"><div class="empty">正在加载…</div></div>
-      <div id="manualActionFeedback" class="feedback" aria-live="polite"></div>
+
+      <div class="subsection-heading"><h3>历史论文补跑</h3><span class="pill neutral">只入库，不推送</span></div>
+      <p class="muted">选择 arXiv 提交日期范围。系统会采集符合主题的论文，只分析数据库中尚未分析的记录；每篇论文的评分、开源代码和数据集线索会在同一次分析中完成。</p>
+      <form id="backfillForm" class="backfill-form">
+        <label>开始日期<input id="backfillStart" type="date" required></label>
+        <label>结束日期<input id="backfillEnd" type="date" required></label>
+        <button class="button primary" type="submit" id="backfillButton">加入补跑队列</button>
+      </form>
+      <div id="backfillFeedback" class="feedback" aria-live="polite"></div>
     </section>
 
     <section class="panel">
       <div class="section-heading">
-        <div><div class="eyebrow">DAILY DELIVERY</div><h2>每日推送</h2></div>
+        <div><div class="eyebrow">DAILY DELIVERY</div><h2>每日综合推送</h2></div>
         <span class="muted">推送日志时间统一显示为北京时间（UTC+8）</span>
       </div>
-      <div class="control-row">
-        <label class="switch-card main-switch-card"><span class="switch-copy"><strong>每日自动推送</strong><small>控制所有已启用 Webhook 的定时发送。关闭后消息保留在队列中；重新开启后继续发送。</small></span><input id="pushToggle" type="checkbox" class="switch"></label>
-        <div class="action-card"><div class="switch-copy"><strong>立即执行</strong><small>立即处理所有已启用 Webhook 的到期推送，不受每日自动推送开关影响。</small></div><button class="button primary" type="button" id="pushNowButton">立即推送全部目标</button></div>
+      <div class="daily-control-line">
+        <label class="switch-card main-switch-card"><span class="switch-copy"><strong>每日自动推送</strong><small>控制所有已启用 Webhook 的综合简报发送。关闭后消息保留在队列中。</small></span><input id="pushToggle" type="checkbox" class="switch"></label>
+        <button class="button primary" type="button" id="pushNowButton">立即执行</button>
       </div>
       <div id="pushSettingsFeedback" class="feedback" aria-live="polite"></div>
-
-      <div class="subsection-heading"><h3>Webhook 配置</h3><span class="muted">可添加多个目标，各自设置格式和启用状态</span></div>
+      <div class="subsection-heading"><h3>Webhook 配置</h3><span class="muted">每个目标独立设置格式和启用状态</span></div>
       <form id="webhookForm" class="webhook-form">
         <input id="webhookId" type="hidden">
         <label>名称<input id="webhookName" type="text" maxlength="120" placeholder="例如：研发群 / 飞书机器人" required></label>
@@ -62,35 +69,15 @@
     </section>
 
     <section class="panel">
-      <div class="section-heading"><div><div class="eyebrow">TOOLS & BACKFILL</div><h2>辅助任务与历史补跑</h2></div><span class="pill neutral">手动执行</span></div>
-      <div class="tool-grid">
-        <div class="action-card"><div class="switch-copy"><strong>刷新热点资讯</strong><small>刷新已配置的 CAD 厂商、AI 机构和科技媒体资讯。</small></div><button class="button secondary" type="button" id="newsRefreshButton">刷新资讯</button></div>
-        <div class="action-card"><div class="switch-copy"><strong>补查历史开源资源</strong><small>为历史论文补查代码和数据集线索，不重新评分、不触发推送。</small></div><button class="button secondary" type="button" id="resourceCheckButton">开始补查</button></div>
-        <div class="action-card"><div class="switch-copy"><strong>生成 AI 趋势简报</strong><small>对近期 CAD 与通用 AI 资讯进行语义聚类，生成重点信号和趋势简报。</small></div><button class="button secondary" type="button" id="newsDigestButton">生成简报</button></div>
-      </div>
-      <div id="toolActionFeedback" class="feedback" aria-live="polite"></div>
-      <div class="subsection-heading"><h3>辅助任务执行日志</h3></div>
-      <div id="toolJobList" class="record-list"><div class="empty">正在加载…</div></div>
-      <div class="subsection-heading"><h3>手动补跑历史论文</h3><span class="pill neutral">只入库，不推送</span></div>
-      <p class="muted">选择 arXiv 提交日期范围。系统只分析数据库中尚未分析的论文，已分析记录会自动跳过。</p>
-      <form id="backfillForm" class="backfill-form">
-        <label>开始日期<input id="backfillStart" type="date" required></label>
-        <label>结束日期<input id="backfillEnd" type="date" required></label>
-        <button class="button primary" type="submit" id="backfillButton">加入补跑队列</button>
-      </form>
-      <div id="backfillFeedback" class="feedback" aria-live="polite"></div>
-    </section>
-
-    <section class="panel">
       <div class="section-heading"><div><div class="eyebrow">PAPER LIBRARY</div><h2>论文库</h2></div><span class="muted" id="paperCount"></span></div>
       <div class="filters">
         <input id="searchInput" type="search" placeholder="搜索标题、摘要或 arXiv ID">
-        <select id="priorityFilter"><option value="">全部优先级</option><option>P0</option><option>P1</option><option>P2</option><option>不推送</option></select>
+        <select id="priorityFilter"><option value="">全部优先级</option><option>P0</option><option>P1</option><option>P2</option><option>不推送</option><option>待分析</option></select>
         <input id="fromFilter" type="date" aria-label="开始日期">
         <input id="toFilter" type="date" aria-label="结束日期">
         <button class="button secondary" id="filterButton">筛选</button>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>分析状态</th></tr></thead><tbody id="paperRows"><tr><td colspan="5" class="empty">正在加载论文…</td></tr></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>论文</th><th>提交日期</th><th>评分</th><th>优先级</th><th>分析状态</th><th>开源代码</th><th>数据集</th></tr></thead><tbody id="paperRows"><tr><td colspan="7" class="empty">正在加载论文…</td></tr></tbody></table></div>
       <div class="pager"><button class="button secondary" id="prevPage">上一页</button><span id="pageLabel">—</span><button class="button secondary" id="nextPage">下一页</button></div>
     </section>
     <footer>数据保存在服务器本地 SQLite。建议定期备份 Docker 数据卷。</footer>
