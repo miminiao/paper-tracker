@@ -247,5 +247,59 @@ class DatabaseTests(unittest.TestCase):
         db.finish_job(one, "ok")
         self.assertEqual(db.get_job(one)["status"], "completed")
 
+    def test_multiple_webhooks_have_independent_delivery_states_and_retries(self):
+        feishu = db.save_webhook("研发飞书群", "https://example.test/feishu", "feishu", True)
+        wecom = db.save_webhook("企业微信群", "https://example.test/wecom", "wecom", True)
+        delivery_id = db.create_delivery(
+            "daily:2026-12-25",
+            {"title": "daily", "text": "paper", "papers": []},
+            ["2401.00001"],
+        )
+        self.assertIsNotNone(delivery_id)
+        initial = db.list_webhook_deliveries()
+        self.assertEqual(len(initial), 2)
+        self.assertEqual({item["webhook_format"] for item in initial}, {"feishu", "wecom"})
+
+        first = db.claim_delivery_target(feishu["id"])
+        self.assertEqual(first["name"], "研发飞书群")
+        db.mark_delivery_target_sent(first["target_id"])
+        after_first = {item["webhook_id"]: item for item in db.list_webhook_deliveries()}
+        self.assertEqual(after_first[feishu["id"]]["status"], "sent")
+        self.assertEqual(after_first[wecom["id"]]["status"], "pending")
+
+        second = db.claim_delivery_target(wecom["id"])
+        db.mark_delivery_target_failed(second["target_id"], second["attempts"], "mock remote error")
+        failed = next(item for item in db.list_webhook_deliveries() if item["webhook_id"] == wecom["id"])
+        self.assertEqual(failed["status"], "pending")
+        self.assertEqual(failed["last_error"], "mock remote error")
+        self.assertIsNone(db.claim_delivery_target(wecom["id"]))
+
+        self.assertTrue(db.retry_webhook_delivery(failed["target_id"]))
+        retried = db.claim_delivery_target(wecom["id"])
+        self.assertEqual(retried["webhook_format"], "wecom")
+        db.mark_delivery_target_sent(retried["target_id"])
+        completed = {item["webhook_id"]: item for item in db.list_webhook_deliveries()}
+        self.assertEqual(completed[feishu["id"]]["status"], "sent")
+        self.assertEqual(completed[wecom["id"]]["status"], "sent")
+        with db.connect() as conn:
+            status = conn.execute("SELECT status FROM deliveries WHERE id=?", (delivery_id,)).fetchone()["status"]
+        self.assertEqual(status, "sent")
+
+    def test_disabled_webhook_does_not_receive_new_delivery_until_enabled(self):
+        webhook = db.save_webhook("备用群", "https://example.test/backup", "generic", False)
+        delivery_id = db.create_delivery(
+            "daily:disabled-test", {"title": "daily", "papers": []}, ["2401.00001"]
+        )
+        self.assertEqual(db.list_webhook_deliveries(), [])
+        enabled = db.save_webhook(
+            webhook["name"], webhook["url"], webhook["format"], True, webhook["id"]
+        )
+        self.assertTrue(enabled["enabled"])
+        self.assertEqual(db.ensure_pending_delivery_targets(webhook["id"]), 1)
+        logs = db.list_webhook_deliveries()
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["delivery_id"], delivery_id)
+        self.assertEqual(logs[0]["status"], "pending")
+
 if __name__ == "__main__":
     unittest.main()
