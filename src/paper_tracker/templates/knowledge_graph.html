@@ -16,10 +16,10 @@
     <section class="public-panel">
       <div class="panel-heading"><div><div class="eyebrow">RELATIONSHIP EXPLORER</div><h2>论文与技术资源关联</h2></div><span id="graphCounts" class="muted">加载中…</span></div>
       <div class="graph-toolbar"><input id="graphSearch" type="search" placeholder="搜索论文、主题、代码仓库或数据集"><button id="graphReset" class="public-button secondary" type="button">清除筛选</button></div>
-      <div class="graph-legend"><span class="legend-paper">论文</span><span>研究主题</span><span class="legend-code">代码</span><span class="legend-dataset">数据集</span></div>
+      <div class="graph-legend"><span class="legend-paper">论文</span><span class="legend-topic">研究主题关系</span><span class="legend-code">代码</span><span class="legend-dataset">数据集</span></div>
       <div id="graphCanvas" class="graph-canvas"><div class="empty">正在加载图谱…</div></div>
-      <div id="graphDetail" class="graph-detail">点击图谱中的节点查看详情；点击论文节点可打开论文详情页。</div>
-      <p class="graph-note">关系目前来自 AI 分析主题标签，以及论文元信息中明确出现的代码/数据集线索。当前版本不推断论文引用、方法改进或因果关系；资源未识别不代表不存在。</p>
+      <div id="graphDetail" class="graph-detail">点击任意节点查看它连接的论文、主题或资源；关系线上会标出关联类型。</div>
+      <p class="graph-note">连线表示论文与 AI 分析主题标签、论文中明确提及的代码仓库/数据集之间的关联；点击节点可查看相邻节点与证据。当前不推断论文引用、方法改进或因果关系。</p>
     </section>
     <footer>Paper Tracker · CAD + AI 研究情报</footer>
   </main>
