@@ -170,7 +170,8 @@ def _public_paper(item: dict) -> dict:
         "arxiv_id", "title", "abstract", "authors", "published", "categories",
         "url", "pdf_url", "score", "priority", "topic_tags", "one_line_summary",
         "technical_contribution", "cad_product_implication", "engineering_readiness",
-        "follow_up", "reason", "analyzed_at",
+        "follow_up", "reason", "analyzed_at", "code_status", "code_resources",
+        "dataset_status", "dataset_resources", "resource_check_scope",
     )
     return {key: item.get(key) for key in public_fields}
 
