@@ -55,7 +55,7 @@ async function loadJobs() {
   if (!data.items.length) { $("jobList").innerHTML = '<div class="empty">暂无任务记录</div>'; return; }
   $("jobList").innerHTML = data.items.map(j => {
     const pct = j.progress_total ? Math.round(j.progress_current/j.progress_total*100) : 0;
-    const titles = {backfill:"历史补跑",daily_analysis:"每日分析",manual_collect_analyze:"立即抓取并分析",manual_fetch:"立即抓取（旧任务）",manual_analysis:"立即分析（旧任务）",manual_push:"立即推送",news_refresh:"刷新热点资讯"};
+    const titles = {backfill:"历史补跑",daily_analysis:"每日分析",manual_collect_analyze:"立即抓取并分析",manual_fetch:"立即抓取（旧任务）",manual_analysis:"立即分析（旧任务）",manual_push:"立即推送",news_refresh:"刷新热点资讯",resource_check:"历史开源资源补查",news_digest:"每日 AI 趋势简报"};
     const title = (titles[j.kind] || j.kind) + " #" + j.id;
     const progress = j.progress_total ? " · " + pct + "% (" + j.progress_current + "/" + j.progress_total + ")" : "";
     const error = j.error ? '<small class="error-text">'+esc(j.error)+'</small>' : "";
@@ -126,6 +126,8 @@ async function triggerManualAction(kind, buttonId) {
 $("collectAnalyzeNowButton").addEventListener("click", () => triggerManualAction("collect-analyze", "collectAnalyzeNowButton"));
 $("pushNowButton").addEventListener("click", () => triggerManualAction("push", "pushNowButton"));
 $("newsRefreshButton").addEventListener("click", () => triggerManualAction("news-refresh", "newsRefreshButton"));
+$("resourceCheckButton").addEventListener("click", () => triggerManualAction("resource-check", "resourceCheckButton"));
+$("newsDigestButton").addEventListener("click", () => triggerManualAction("news-digest", "newsDigestButton"));
 $("backfillForm").addEventListener("submit", async e => {
   e.preventDefault();
   const button=$("backfillButton");button.disabled=true;button.textContent="加入中…";
