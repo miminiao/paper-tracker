@@ -15,12 +15,12 @@ class PublicLibraryAccessTests(unittest.TestCase):
         return {dependency.call for dependency in route.dependant.dependencies}
 
     def test_public_pages_and_apis_do_not_require_basic_auth(self):
-        for path in ("/library", "/library/papers/{arxiv_id}", "/api/public/overview", "/api/public/papers", "/knowledge-graph", "/api/public/knowledge-graph", "/news", "/api/public/news"):
+        for path in ("/library", "/library/papers/{arxiv_id}", "/api/public/overview", "/api/public/papers", "/knowledge-graph", "/api/public/knowledge-graph", "/news", "/api/public/news", "/api/public/news/digest"):
             with self.subTest(path=path):
                 self.assertNotIn(main.require_auth, self.dependency_calls(path))
 
     def test_admin_pages_and_apis_require_basic_auth(self):
-        for path in ("/", "/papers/{arxiv_id}", "/api/settings", "/api/jobs", "/api/deliveries", "/api/actions/news-refresh"):
+        for path in ("/", "/papers/{arxiv_id}", "/api/settings", "/api/jobs", "/api/deliveries", "/api/actions/news-refresh", "/api/actions/resource-check", "/api/actions/news-digest"):
             with self.subTest(path=path):
                 self.assertIn(main.require_auth, self.dependency_calls(path))
 
