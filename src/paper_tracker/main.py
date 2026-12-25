@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from . import db, news, service
+from . import db, news, news_analyzer, service
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -77,6 +77,20 @@ def enqueue_news_refresh() -> int | None:
     return db.create_job_if_not_active("news_refresh", {})
 
 
+def enqueue_resource_check() -> int | None:
+    return db.create_job_if_not_active("resource_check", {})
+
+
+def enqueue_news_digest(force: bool = False) -> int | None:
+    enabled = os.getenv("NEWS_AI_ENABLED", "1").strip().lower()
+    if enabled in {"0", "false", "no", "off"}:
+        return None
+    date_key = datetime.now(_timezone()).date().isoformat()
+    if not force and db.get_news_digest(date_key):
+        return None
+    return db.create_job_if_not_active("news_digest", {"date_key": date_key})
+
+
 def process_one_job() -> None:
     job = db.claim_job()
     if not job:
@@ -94,6 +108,11 @@ def process_one_job() -> None:
             message = service.run_manual_push_job(job)
         elif job["kind"] == "news_refresh":
             message = news.fetch_and_store(job)
+        elif job["kind"] == "resource_check":
+            message = service.run_resource_check_job(job)
+        elif job["kind"] == "news_digest":
+            date_key = str(job.get("payload", {}).get("date_key") or datetime.now(_timezone()).date().isoformat())
+            message = news_analyzer.generate_daily_digest(date_key)
         else:
             raise ValueError("Unsupported job kind: " + str(job["kind"]))
         db.finish_job(int(job["id"]), message)
@@ -124,6 +143,8 @@ async def lifespan(app: FastAPI):
     analysis_hour = int(os.getenv("ANALYSIS_HOUR", "8"))
     analysis_minute = int(os.getenv("ANALYSIS_MINUTE", "0"))
     news_refresh_hours = max(1, min(168, int(os.getenv("NEWS_REFRESH_HOURS", "4"))))
+    news_digest_hour = max(0, min(23, int(os.getenv("NEWS_DIGEST_HOUR", "9"))))
+    news_digest_minute = max(0, min(59, int(os.getenv("NEWS_DIGEST_MINUTE", "0"))))
     scheduler.add_job(
         process_one_job, "interval", seconds=5, id="job-worker",
         max_instances=1, coalesce=True, replace_existing=True,
@@ -141,9 +162,15 @@ async def lifespan(app: FastAPI):
         enqueue_news_refresh, "interval", hours=news_refresh_hours,
         id="news-refresh-trigger", max_instances=1, coalesce=True, replace_existing=True,
     )
+    scheduler.add_job(
+        enqueue_news_digest,
+        CronTrigger(hour=news_digest_hour, minute=news_digest_minute, timezone=zone),
+        id="news-digest-trigger", max_instances=1, coalesce=True, replace_existing=True,
+    )
     scheduler.start()
     maybe_enqueue_startup_catchup()
     enqueue_news_refresh()
+    enqueue_news_digest()
     try:
         yield
     finally:
@@ -249,6 +276,11 @@ async def public_news_page(request: Request):
     return templates.TemplateResponse(request=request, name="news.html", context={})
 
 
+@app.get("/api/public/news/digest")
+async def api_public_news_digest():
+    return db.get_latest_news_digest() or {}
+
+
 @app.get("/api/public/news")
 async def api_public_news(
     page: int = Query(1, ge=1),
@@ -352,6 +384,30 @@ async def api_trigger_collect_analyze():
         "job_id": job_id,
         "status": "pending",
         "message": f"已加入立即抓取并分析队列：先抓取最近 {service.daily_fetch_days()} 天论文，再分析论文库内所有待分析论文；合格结果按每日推送开关处理。",
+    }
+
+
+@admin.post("/api/actions/resource-check", status_code=202)
+async def api_trigger_resource_check():
+    job_id = enqueue_resource_check()
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="历史开源资源补查任务已在队列中或正在运行")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": "已加入历史资源补查队列。只更新代码/数据集识别，不重新评分，也不触发推送。",
+    }
+
+
+@admin.post("/api/actions/news-digest", status_code=202)
+async def api_trigger_news_digest():
+    job_id = enqueue_news_digest(force=True)
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="趋势摘要任务已在队列中、正在运行或 NEWS_AI_ENABLED 已关闭")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": "已加入每日 AI 趋势摘要生成队列。",
     }
 
 
