@@ -149,8 +149,8 @@ class ServiceTests(unittest.TestCase):
             "dataset_resources": [{"name": "CAD benchmark", "url": "", "evidence": "A CAD benchmark"}],
         }
         validated = analyzer.validate_resource_fields(item, paper)
-        self.assertEqual(validated["code_status"], "uncertain")
-        self.assertEqual(validated["code_resources"], [])
+        self.assertEqual(validated["code_status"], "mentioned_no_link")
+        self.assertEqual(validated["code_resources"][0]["url"], "")
         self.assertEqual(validated["dataset_status"], "mentioned_no_link")
         self.assertEqual(validated["dataset_resources"][0]["name"], "CAD benchmark")
 
