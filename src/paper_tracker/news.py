@@ -409,8 +409,13 @@ def _parse_newsnow_items(payload: Any, source_id: str, api_url: str) -> list[dic
 def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_items: int) -> tuple[list[dict[str, Any]], str | None]:
     source_name, _ = _newsnow_source_metadata(source_id)
     try:
+        params = {"id": source_id}
+        if os.getenv("NEWSNOW_LATEST", "1").strip().lower() not in {"0", "false", "no", "off"}:
+            # Match TrendRadar's latest-data query; sequential polling and a long refresh
+            # interval below keep the shared public API request rate conservative.
+            params["latest"] = ""
         response = requests.get(
-            api_url, params={"id": source_id}, timeout=12,
+            api_url, params=params, timeout=12,
             headers={"User-Agent": "PaperTracker-CAD-AI/1.0 (+NewsNow trend source)","Accept":"application/json"},
         )
         response.raise_for_status()
