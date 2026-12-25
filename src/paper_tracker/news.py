@@ -459,6 +459,104 @@ def _fetch_newsnow_source(source_id: str, api_url: str, cutoff: datetime, max_it
         return [], f"{source_name}: {str(exc)[:180]}"
 
 
+
+
+DEFAULT_WEB_SEARCH_QUERIES = [
+    "latest frontier AI model releases reasoning multimodal models",
+    "AI agents autonomous coding software engineering latest research releases",
+    "Anthropic Claude OpenAI Google DeepMind DeepSeek product and research updates",
+    "AI chips inference infrastructure training and deployment breakthroughs",
+    "robotics embodied AI scientific discovery and computer use latest progress",
+    "CAD generative design text to CAD 3D modeling geometry AI engineering software",
+]
+
+
+def configured_web_search_queries() -> list[str]:
+    raw = os.getenv("NEWS_WEB_SEARCH_QUERIES", "").strip()
+    candidates = raw.split(";") if raw else DEFAULT_WEB_SEARCH_QUERIES[:]
+    return list(dict.fromkeys(
+        " ".join(value.split()).strip()
+        for value in candidates
+        if " ".join(value.split()).strip()
+    ))
+
+
+def _fetch_deepseek_web_search(
+    query: str,
+    cutoff: datetime,
+    api_base: str,
+    api_key: str,
+    count: int = 8,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Fetch a small set of recent, evidence-linked results using TrendRadar's DeepSeek Search API."""
+    try:
+        effective_query = query.strip()
+        if not re.search(r"\\bafter:\\d{4}-\\d{2}-\\d{2}\\b", effective_query, re.IGNORECASE):
+            effective_query = f"{effective_query} after:{cutoff.date().isoformat()}"
+        if len(effective_query) > 128:
+            effective_query = effective_query[:128].strip()
+        endpoint = api_base.rstrip("/") + "/v1/tools/search"
+        response = requests.post(
+            endpoint,
+            json={"query": effective_query, "count": max(1, min(20, count)), "need_content": False},
+            headers={
+                "Authorization": "Bearer " + api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "PaperTracker-CAD-AI/1.0 (+DeepSeek Search)",
+            },
+            timeout=25,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise RuntimeError("DeepSeek Search response is not a JSON object")
+        raw_results = payload.get("results")
+        if not isinstance(raw_results, list):
+            raise RuntimeError("DeepSeek Search response does not contain a results list")
+
+        items = []
+        for raw in raw_results:
+            if not isinstance(raw, dict):
+                continue
+            title = _clean_text(str(raw.get("title") or ""), 1000)
+            url = str(raw.get("url") or "").strip()
+            parsed_url = urlparse(url)
+            if not title or parsed_url.scheme != "https" or not parsed_url.hostname:
+                continue
+            summary = _clean_text(
+                str(raw.get("summary") or raw.get("snippet") or raw.get("content") or ""),
+                3000,
+            )
+            published = _parse_date(str(raw.get("date") or ""))
+            if published and published < cutoff:
+                continue
+            category, score = score_news(title, summary, query)
+            if score <= 0:
+                continue
+            try:
+                rerank_score = max(0.0, min(3.0, float(raw.get("rerank_score") or 0.0)))
+            except (TypeError, ValueError):
+                rerank_score = 0.0
+            score = min(100, score + round(rerank_score / 3.0 * 12))
+            site_name = _clean_text(str(raw.get("site_name") or parsed_url.hostname), 120)
+            identity = SPACE_RE.sub(" ", title.casefold()).strip()
+            items.append({
+                "title_hash": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
+                "title": title,
+                "summary": summary,
+                "url": url,
+                "published_at": published.isoformat() if published else "",
+                "category": category,
+                "relevance_score": score,
+                "source_name": site_name,
+                "source_feed_url": endpoint,
+            })
+        return items, None
+    except (requests.RequestException, ValueError, RuntimeError) as exc:
+        return [], f"DeepSeek Search [{query[:60]}]: {str(exc)[:180]}"
+
+
 def _fetch_feed(
     name: str,
     url: str,
@@ -493,8 +591,11 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
         max_per_feed = max(1, min(200, int(os.getenv("NEWS_MAX_PER_FEED", "60"))))
         newsnow_max = max(1, min(100, int(os.getenv("NEWSNOW_MAX_PER_SOURCE", "35"))))
         newsnow_interval = max(0.5, min(30.0, float(os.getenv("NEWSNOW_REQUEST_INTERVAL_SECONDS", "2"))))
+        web_search_count = max(1, min(20, int(os.getenv("NEWS_WEB_SEARCH_COUNT", "8"))))
+        web_search_interval = max(0.5, min(30.0, float(os.getenv("NEWS_WEB_SEARCH_INTERVAL_SECONDS", "2"))))
+        web_search_freshness_days = max(1, min(30, int(os.getenv("NEWS_WEB_SEARCH_FRESHNESS_DAYS", "7"))))
     except ValueError as exc:
-        raise ValueError("NEWS_LOOKBACK_DAYS, NEWS_MAX_PER_FEED, NEWSNOW_MAX_PER_SOURCE, and NEWSNOW_REQUEST_INTERVAL_SECONDS must be numeric") from exc
+        raise ValueError("News collection count, interval, and freshness settings must be numeric") from exc
 
     feeds = configured_feeds()
     html_sources = configured_html_sources()
@@ -530,7 +631,36 @@ def fetch_and_store(job: dict[str, Any] | None = None) -> str:
             if index + 1 < len(newsnow_ids):
                 time.sleep(newsnow_interval)
 
-    attempted = len(feeds) + len(html_sources) + len(newsnow_ids)
+    web_search_enabled = os.getenv("NEWS_WEB_SEARCH_ENABLED", "0").strip().lower() not in {"0", "false", "no", "off"}
+    web_search_queries = configured_web_search_queries() if web_search_enabled else []
+    web_search_key = (
+        os.getenv("NEWS_WEB_SEARCH_API_KEY", "").strip()
+        or os.getenv("DEEPSEEK_API_KEY", "").strip()
+        or os.getenv("OPENAI_API_KEY", "").strip()
+    )
+    web_search_base = (
+        os.getenv("NEWS_WEB_SEARCH_API_BASE_URL", "").strip()
+        or os.getenv("OPENAI_API_BASE_URL", "").strip()
+        or "https://api.deepseek.com"
+    )
+    web_search_attempted = 0
+    if web_search_queries and not web_search_key:
+        failures.append("DeepSeek Search: missing NEWS_WEB_SEARCH_API_KEY / OPENAI_API_KEY")
+        web_search_attempted = 1
+    elif web_search_queries:
+        web_search_attempted = len(web_search_queries)
+        for index, query in enumerate(web_search_queries):
+            search_cutoff = datetime.now(timezone.utc) - timedelta(days=web_search_freshness_days)
+            items, error = _fetch_deepseek_web_search(
+                query, search_cutoff, web_search_base, web_search_key, web_search_count,
+            )
+            all_items.extend(items)
+            if error:
+                failures.append(error)
+            if index + 1 < len(web_search_queries):
+                time.sleep(web_search_interval)
+
+    attempted = len(feeds) + len(html_sources) + len(newsnow_ids) + web_search_attempted
     successes = attempted - len(failures)
     if successes == 0:
         raise RuntimeError("All news sources failed: " + "; ".join(failures[:5]))
