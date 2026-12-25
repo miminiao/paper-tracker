@@ -108,26 +108,6 @@ def _fetch_segment(label: str, query: str, start: datetime, end: datetime) -> li
 
 
 
-def fetch_by_ids(arxiv_ids: list[str], batch_size: int = 50) -> list[dict]:
-    """Fetch current arXiv metadata, especially author comments, for known IDs."""
-    normalized = list(dict.fromkeys(str(value).strip() for value in arxiv_ids if str(value).strip()))
-    if not normalized:
-        return []
-    batch_size = max(1, min(100, batch_size))
-    papers: dict[str, dict] = {}
-    for offset in range(0, len(normalized), batch_size):
-        batch = normalized[offset:offset + batch_size]
-        payload = _request({
-            "id_list": ",".join(batch),
-            "start": 0,
-            "max_results": len(batch),
-        })
-        for paper in parse_feed(payload):
-            papers[paper["arxiv_id"]] = paper
-        if offset + batch_size < len(normalized):
-            time.sleep(3.1)
-    return [papers[arxiv_id] for arxiv_id in normalized if arxiv_id in papers]
-
 def fetch_range(start: datetime, end: datetime, progress=None) -> list[dict]:
     if start.tzinfo is None:
         start = start.replace(tzinfo=timezone.utc)
