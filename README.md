@@ -12,7 +12,9 @@ Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生�
 - Web 页面浏览历史论文，查看摘要、作者、提交日期、PDF 下载链接、技术贡献、CAD 产品启示、工程成熟度、推送原因，以及从 arXiv 标题/摘要/作者备注中识别的开源代码与数据集线索。
 - 支持按历史日期区间手动补跑，自动跳过已有分析；历史回填只入库，不创建推送。
 - 每日分析和每日推送有独立开关。
-- 聚合 CAD 厂商与 AI 研究机构的公开 RSS/Atom 热点资讯，按相关度、时效和跨来源提及数排序。
+- 聚合 CAD 厂商、通用 AI 研究机构与科技媒体资讯；覆盖 TrendRadar 的 11 个 NewsNow 热榜平台、RSS/Atom 源，以及 Anthropic 官方 News/Research 页面。
+- 对近期新闻进行 DeepSeek 语义聚类，生成每日 AI 趋势简报、重点信号、观察方向及 CAD/工业软件启示。
+- 支持对历史论文批量补查开源代码和数据集线索，只更新资源字段，不重新评分、不触发推送。
 - Webhook 失败时 outbox 持久化保留，并按指数退避持续重试；恢复后自动补发。
 - 后台任务和 outbox 状态持久化，容器重启后恢复未完成任务。
 
@@ -69,8 +71,20 @@ cp .env.example .env
 - `NEWS_ENABLED`：是否启用热点资讯聚合，默认 1。
 - `NEWS_REFRESH_HOURS`：自动刷新间隔，默认 4 小时，范围 1–168。
 - `NEWS_LOOKBACK_DAYS`：每次采集的回溯窗口，默认 30 天，范围 1–365；已入库的历史资讯不会因超过该窗口自动删除。
-- `NEWS_MAX_PER_FEED`：每个来源每次最多收取条数，默认 60，范围 1–200。
-- `NEWS_FEEDS`：可选，自定义 RSS/Atom 源，格式为分号分隔的 `来源名|Feed URL`；未设置时使用内置来源。
+- `NEWS_MAX_PER_FEED`：每个 RSS/HTML 来源每次最多收取条数，默认 60，范围 1–200。
+- `NEWS_FEEDS`：可选，替换内置 RSS 列表；格式为分号分隔的 `来源名|Feed URL`。
+- `NEWS_EXTRA_FEEDS`：可选，在内置 RSS 或 `NEWS_FEEDS` 后追加订阅源，格式同上。
+- `NEWS_HTML_SOURCES`：可选，覆盖默认 Anthropic News/Research 官方页面来源；填 `off` 可关闭 HTML 来源。
+- `NEWSNOW_ENABLED`：TrendRadar 风格热榜聚合开关，默认 1。
+- `NEWSNOW_API_URL`：NewsNow API 地址，默认 `https://newsnow.busiyi.world/api/s`。
+- `NEWSNOW_SOURCE_IDS`：逗号或分号分隔的 NewsNow source IDs；默认包含今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。
+- `NEWSNOW_MAX_PER_SOURCE`：每个平台每次最多读取条数，默认 35，范围 1–100。
+- `NEWS_AI_ENABLED`：是否生成每日语义聚类和趋势简报，默认 1。
+- `NEWS_DIGEST_HOUR` / `NEWS_DIGEST_MINUTE`：每日 AI 简报生成时间，按 `APP_TIMEZONE` 解释，默认 09:00。
+- `NEWS_AI_MAX_ITEMS`：每次提交给模型聚类的新闻上限，默认 80，范围 10–150。
+- `NEWS_AI_LOOKBACK_HOURS`：简报回看窗口，默认 36 小时，范围 6–168。
+- `RESOURCE_CHECK_MAX_PAPERS`：历史资源补查单次最多处理论文数，默认 5000，范围 1–10000。
+- `RESOURCE_CHECK_BATCH_SIZE`：历史资源补查的 LLM 批次大小，默认 8，范围 1–20。
 
 ### 2. 启动服务
 
@@ -105,13 +119,16 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 2. **历史补跑**：选择日期范围，默认填充最近 90 天。提交后在任务列表查看进度。
 3. **论文库**：按标题/摘要/arXiv ID 搜索，按优先级和提交日期筛选。
 4. **论文详情**：查看原始摘要、PDF 下载链接、AI 分析、技术贡献、产品启示、工程成熟度和推送原因。
-5. **热点资讯**：查看 CAD 厂商和 AI 机构公开 RSS/Atom 更新，支持关键词和分类筛选。
-6. **任务和推送队列**：查看运行状态、失败原因，并手动重试任务或推送。
+5. **热点资讯**：查看 CAD 厂商、通用 AI 和科技媒体资讯；TrendRadar 平台热榜和 RSS/Atom 分开采集，支持关键词和分类筛选。
+6. **每日 AI 趋势简报**：查看新闻语义聚类、重点信号、证据原文、继续观察项和 CAD/工业软件启示。
+7. **知识图谱**：查看论文、研究主题、代码仓库与数据集之间的关联。
+8. **任务和推送队列**：查看运行状态、失败原因，并手动重试任务或推送。
 
 ### 两个开关的行为
 
 - **每日自动分析关闭**：停止新建每日定时分析任务；已有任务继续执行，历史回填仍可手动启动。
 - 管理员可点击“立即抓取并分析”和“立即推送”。前者先抓取最近配置天数的论文，再分析论文库内所有待分析记录；后者会尝试发送当前到期的 outbox 消息，即使每日自动推送开关关闭也可执行。
+- 管理员还可手动触发“刷新热点资讯”“生成 AI 趋势简报”和“补查历史开源资源”。资源补查只修改代码/数据集字段及其图谱关联，不修改已有评分或分析正文，也不会创建推送。
 - **每日自动推送关闭**：暂停自动发送，不删除 outbox。新分析产生的日报和已失败的推送继续保存在 SQLite；重新开启后自动继续发送。
 - 两个开关互不影响。可以只分析并在 Web 页面浏览，不向外推送。
 
@@ -179,7 +196,10 @@ uvicorn paper_tracker.main:app --app-dir src --reload
 - 当前数据源为 arXiv；尚未接入 SIGGRAPH、CVPR、NeurIPS、专业期刊和专利。
 - 检索采用关键词召回，仍可能漏掉摘要中未出现 CAD/几何术语但实际相关的论文。
 - 单个任务执行时由一个应用进程的 APScheduler 管理；生产部署请保持 Uvicorn 单 worker，避免多个调度器重复触发。
-- 内置资讯源包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI 和 TechCrunch AI。可用 `NEWS_FEEDS` 完全替换或扩展为自定义列表。
-- RSS/Atom 资讯目前使用关键词规则做相关性筛选与热度排序，不等于全网新闻搜索，也不使用阅读量/社交平台数据。资讯去重优先按标题指纹合并；人工核对原文是必要步骤。
-- 可在 `/news` 浏览资讯；管理员首页可手动触发刷新。默认启动时立即刷新一次，之后按 `NEWS_REFRESH_HOURS` 周期运行。
+- 内置 RSS 包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI、TechCrunch AI，以及 TrendRadar 配置示例中的 Hacker News、阮一峰博客和 Yahoo Finance。
+- Anthropic 通过官方 `https://www.anthropic.com/news` 与 `https://www.anthropic.com/research` 页面采集公开文章，不使用第三方伪装成官方的 RSS。
+- TrendRadar 的 11 个平台热榜通过 NewsNow API 单独采集：今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。API 地址和来源列表可在 `.env` 中关闭或覆盖。
+- 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类和趋势摘要使用 DeepSeek。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
+- 同标题报道按标题指纹合并来源；AI 简报会将主题和重点信号关联到原始文章，供打开核验。语义聚类不代表报道事实已独立验证。
+- 可在 `/news` 浏览资讯；管理员首页可手动刷新、生成简报和补查资源。默认启动时尝试刷新资讯和当日简报，之后按 `NEWS_REFRESH_HOURS` 与每日简报时间运行。
 - SQLite 适合单机、小规模并发服务。若将来扩成多副本/高并发，再考虑 PostgreSQL 与独立队列。
