@@ -26,7 +26,6 @@ DEFAULT_FEEDS = [
     ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
     # TrendRadar's RSS examples, filtered by the same relevance rules.
     ("Hacker News", "https://hnrss.org/frontpage"),
-    ("阮一峰的网络日志", "https://www.ruanyifeng.com/blog/atom.xml"),
     ("Yahoo Finance", "https://finance.yahoo.com/news/rssindex"),
 ]
 
