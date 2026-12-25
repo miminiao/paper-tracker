@@ -306,7 +306,7 @@ def list_news(
 
 
 
-def get_papers_needing_resource_check(limit: int = 5000) -> list[dict[str, Any]]:
+def get_papers_needing_resource_check(limit: int = 500) -> list[dict[str, Any]]:
     """Return analysed papers whose open-resource fields still need a first pass."""
     with connect() as conn:
         rows = conn.execute(
