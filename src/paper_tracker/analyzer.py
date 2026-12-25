@@ -68,6 +68,8 @@ def thinking_request_options() -> dict[str, Any]:
         return {"extra_body": {"chat_template_kwargs": {"enable_thinking": enabled}}}
     # Unknown OpenAI-compatible servers may reject vendor-specific extensions.
     return {}
+
+
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
@@ -223,7 +225,7 @@ def analyze_batch(papers: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], s
         temperature=0.2,
         max_tokens=8192,
         response_format={"type": "json_object"},
-        extra_body={"thinking": {"type": "disabled"}},
+        **thinking_request_options(),
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": "逐篇分析以下论文，必须覆盖每个 arxiv_id：\n" + json.dumps(compact, ensure_ascii=False)},
