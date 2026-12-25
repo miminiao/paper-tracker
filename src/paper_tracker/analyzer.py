@@ -76,6 +76,75 @@ def validate_resource_fields(item: dict[str, Any], paper: dict[str, Any]) -> dic
     return validated
 
 
+
+
+RESOURCE_CHECK_PROMPT = """你负责对已入库论文做一次单独的开源资源核查，不重新评估论文质量。
+只依据输入的 arXiv 标题、摘要和作者备注 comment。
+分别核查论文是否明确提到开源代码/软件仓库，以及开源数据集/基准。
+状态必须从以下枚举中选一个：
+- found：输入元信息中出现可验证 URL，且有对应资源名称/证据
+- mentioned_no_link：原文明确提到资源或发布代码/数据集，但未提供可验证 URL
+- not_mentioned：标题、摘要和作者备注中都没有提到该类资源
+- uncertain：文字含糊，不能确定是否有开源资源
+URL 必须逐字复制输入元信息中出现的地址，不可按记忆补全、猜测或构造 URL。
+论文的 arXiv abs/PDF 链接不是代码或数据集链接。不要把“我们将公开”误写成已经找到资源。
+evidence 必须是输入文本中的原文片段；没有原文证据时 resources 返回空数组。
+每个 arxiv_id 必须原样返回。只输出 JSON：
+{"papers":[{"arxiv_id":"...","code_status":"found|mentioned_no_link|not_mentioned|uncertain","code_resources":[{"name":"...","url":"原文中的URL或空字符串","evidence":"原文片段"}],"dataset_status":"found|mentioned_no_link|not_mentioned|uncertain","dataset_resources":[{"name":"...","url":"原文中的URL或空字符串","evidence":"原文片段"}]}]}"""
+
+
+def analyze_resource_check_batch(
+    papers: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str]:
+    """Recheck only code/dataset signals without changing paper scores or analysis text."""
+    if not papers:
+        return [], ""
+    client, model = configured_client()
+    compact = [{
+        "arxiv_id": paper["arxiv_id"],
+        "title": str(paper.get("title") or "")[:1000],
+        "abstract": str(paper.get("abstract") or "")[:3500],
+        "comment": str(paper.get("comment") or "")[:2000],
+    } for paper in papers]
+    response = client.chat.completions.create(
+        model=model,
+        temperature=0.1,
+        max_tokens=4096,
+        response_format={"type": "json_object"},
+        extra_body={"thinking": {"type": "disabled"}},
+        messages=[
+            {"role": "system", "content": RESOURCE_CHECK_PROMPT},
+            {"role": "user", "content": "请逐篇核查以下论文的开源代码和数据集线索：\n" + json.dumps(compact, ensure_ascii=False)},
+        ],
+    )
+    choice = response.choices[0]
+    if choice.finish_reason == "length":
+        raise RuntimeError("Resource-check output was truncated; reduce resource-check batch size.")
+    try:
+        result = json.loads(choice.message.content or "")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("LLM returned invalid resource-check JSON: " + str(exc)) from exc
+    items = result.get("papers")
+    if not isinstance(items, list):
+        raise RuntimeError("LLM resource-check response does not contain a papers array")
+    returned = {
+        str(item.get("arxiv_id", "")): item
+        for item in items if isinstance(item, dict)
+    }
+    expected = {paper["arxiv_id"] for paper in papers}
+    missing = expected - set(returned)
+    if missing:
+        raise RuntimeError("Resource checker omitted paper IDs: " + ", ".join(sorted(missing)))
+    validated = []
+    for paper in papers:
+        item = returned[paper["arxiv_id"]]
+        validated.append({
+            "arxiv_id": paper["arxiv_id"],
+            **validate_resource_fields(item, paper),
+        })
+    return validated, model
+
+
 def configured_client() -> tuple[OpenAI, str]:
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     base_url = os.getenv("OPENAI_API_BASE_URL", "").strip() or None
