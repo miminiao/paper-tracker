@@ -75,9 +75,14 @@ def process_one_job() -> None:
     if not job:
         return
     try:
-        if job["kind"] not in {"daily_analysis", "backfill"}:
+        if job["kind"] in {"daily_analysis", "backfill"}:
+            message = service.run_analysis_job(job)
+        elif job["kind"] == "manual_fetch":
+            message = service.run_fetch_job(job)
+        elif job["kind"] == "manual_analysis":
+            message = service.run_pending_analysis_job(job)
+        else:
             raise ValueError("Unsupported job kind: " + str(job["kind"]))
-        message = service.run_analysis_job(job)
         db.finish_job(int(job["id"]), message)
     except Exception as exc:
         error = str(exc)
@@ -291,6 +296,30 @@ async def api_create_backfill(payload: BackfillRequest):
         {"start_date": payload.start_date.isoformat(), "end_date": payload.end_date.isoformat(), "push": False},
     )
     return {"job_id": job_id, "status": "pending", "message": "已加入历史补跑队列；该任务只分析入库，不会触发推送。"}
+
+
+@admin.post("/api/actions/fetch", status_code=202)
+async def api_trigger_fetch():
+    job_id = db.create_job_if_not_active("manual_fetch", {})
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="立即抓取任务已在队列中或正在运行")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": "已加入立即抓取队列：抓取最近 7 天论文元数据，不调用 AI 分析。",
+    }
+
+
+@admin.post("/api/actions/analyze", status_code=202)
+async def api_trigger_analysis():
+    job_id = db.create_job_if_not_active("manual_analysis", {})
+    if job_id is None:
+        raise HTTPException(status_code=409, detail="立即分析任务已在队列中或正在运行")
+    return {
+        "job_id": job_id,
+        "status": "pending",
+        "message": "已加入立即分析队列：分析论文库内所有待分析论文，合格结果按推送开关处理。",
+    }
 
 
 @admin.get("/api/jobs")
