@@ -13,7 +13,7 @@ function renderResources(targetId, status, resources) {
 }
 async function loadPaper(){
   try{
-    const response=await fetch("/api/papers/"+encodeURIComponent(window.PAPER_ID));
+    const response=await fetch("/admin/api/papers/"+encodeURIComponent(window.PAPER_ID));
     if(!response.ok) throw new Error("无法加载论文详情");
     const p=await response.json();
     $("detailLoading").hidden=true;$("paperDetail").hidden=false;
