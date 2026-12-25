@@ -14,8 +14,8 @@ Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生�
 - 每日分析和每日推送有独立开关。
 - 聚合 CAD 厂商、通用 AI 研究机构与科技媒体资讯；覆盖 TrendRadar 的 11 个 NewsNow 热榜平台、RSS/Atom 源，以及 Anthropic 官方 News/Research 页面。
 - 可选使用 DeepSeek Search 按主题主动检索全网最新 AI/CAD 动态；默认关闭，可在 .env 启用和定制搜索词。
-- 对近期新闻使用当前配置的 LLM 进行语义聚类，生成每日 AI 趋势简报、重点信号、观察方向及 CAD/工业软件启示。
-- 支持对历史论文批量补查开源代码和数据集线索，只更新资源字段，不重新评分、不触发推送。
+- 每日统一采集论文与资讯，分别完成论文评分、代码/数据集线索识别和资讯语义聚类，最终形成一份论文+资讯综合简报并推送。
+
 - Webhook 失败时 outbox 持久化保留，并按指数退避持续重试；恢复后自动补发。
 - 后台任务和 outbox 状态持久化，容器重启后恢复未完成任务。
 
@@ -25,7 +25,8 @@ Paper Tracker 是一个面向三维 CAD 团队的轻量研究情报服务。生�
 arXiv API
    │
    ▼
-采集与去重 ──► DeepSeek 分析 ──► SQLite 论文库
+论文采集 ─┐
+资讯采集 ─┴─► 统一 LLM 分析与聚类 ─► 综合简报 ─► SQLite / Webhook
                                   │
                          ┌────────┴────────┐
                          ▼                 ▼
@@ -92,7 +93,6 @@ LLM_THINKING_ENABLED=0
 - `ARXIV_MAX_RESULTS_PER_QUERY`：单个查询时间段的分页上限；超出时会拆分时间段继续检索，默认 2000。
 - `APP_PORT`：主机本地监听端口，默认 8000。
 - `NEWS_ENABLED`：是否启用热点资讯聚合，默认 1。
-- `NEWS_REFRESH_HOURS`：自动刷新间隔，默认 4 小时，范围 1–168。
 - `NEWS_LOOKBACK_DAYS`：每次采集的回溯窗口，默认 30 天，范围 1–365；已入库的历史资讯不会因超过该窗口自动删除。
 - `NEWS_MAX_PER_FEED`：每个 RSS/HTML 来源每次最多收取条数，默认 60，范围 1–200。
 - `NEWS_FEEDS`：可选，替换内置 RSS 列表；格式为分号分隔的 `来源名|Feed URL`。
@@ -104,19 +104,15 @@ LLM_THINKING_ENABLED=0
 - `NEWSNOW_SOURCE_IDS`：逗号或分号分隔的 NewsNow source IDs；默认包含今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。
 - `NEWSNOW_MAX_PER_SOURCE`：每个平台每次最多读取条数，默认 35，范围 1–100。
 - `NEWSNOW_REQUEST_INTERVAL_SECONDS`：NewsNow 平台请求之间的间隔，默认 2 秒；顺序请求以降低共享 API 被限流的概率。
-- `NEWS_AI_ENABLED`：是否生成每日语义聚类和趋势简报，默认 1。
-- `NEWS_DIGEST_HOUR` / `NEWS_DIGEST_MINUTE`：每日 AI 简报生成时间，按 `APP_TIMEZONE` 解释，默认 09:00。
 - `NEWS_AI_MAX_ITEMS`：每次提交给模型聚类的新闻上限，默认 80，范围 10–150。
 - `NEWS_AI_LOOKBACK_HOURS`：简报回看窗口，默认 36 小时，范围 6–168。
-- `NEWS_WEB_SEARCH_ENABLED`：是否开启 TrendRadar 风格 DeepSeek 联网搜索，默认 0（关闭，避免自动产生额外搜索调用）；启用后随新闻刷新任务执行。
+- `NEWS_WEB_SEARCH_ENABLED`：是否在每日综合分析中启用 TrendRadar 风格 DeepSeek 联网搜索，默认 0（关闭，避免自动产生额外搜索调用）。
 - `NEWS_WEB_SEARCH_API_BASE_URL`：DeepSeek Search API 根地址，默认 `https://api.deepseek.com`；不带 `/v1`。
 - `NEWS_WEB_SEARCH_API_KEY`：可选，默认复用 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`。
 - `NEWS_WEB_SEARCH_COUNT`：每个搜索主题最多返回条数，默认 8，范围 1–20。
 - `NEWS_WEB_SEARCH_INTERVAL_SECONDS`：主题搜索之间的间隔，默认 2 秒。
 - `NEWS_WEB_SEARCH_FRESHNESS_DAYS`：搜索时间窗口，默认 7 天，范围 1–30。
 - `NEWS_WEB_SEARCH_QUERIES`：可选，分号分隔的自定义搜索主题；留空使用内置通用 AI、Agent、基础设施、机器人/科学发现和 CAD 搜索主题。
-- `RESOURCE_CHECK_MAX_PAPERS`：历史资源补查单次最多处理论文数，默认 500，范围 1–10000；每次处理最近的未检查论文，重复触发可继续处理剩余记录。
-- `RESOURCE_CHECK_BATCH_SIZE`：历史资源补查的 LLM 批次大小，默认 8，范围 1–20。
 
 ### 2. 启动服务
 
@@ -145,6 +141,8 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 
 ## Web 页面使用
 
+首页顺序为：统计信息、每日综合分析（含立即执行、执行日志和历史论文补跑）、每日综合推送（含多 Webhook 配置及推送日志）、论文库。
+
 首页包含：
 
 1. **自动任务开关**：每日自动分析、每日自动推送分别控制。
@@ -152,16 +150,14 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 3. **论文库**：按标题/摘要/arXiv ID 搜索，按优先级和提交日期筛选。
 4. **论文详情**：查看原始摘要、PDF 下载链接、AI 分析、技术贡献、产品启示、工程成熟度和推送原因。
 5. **热点资讯**：查看 CAD 厂商、通用 AI 和科技媒体资讯；TrendRadar 平台热榜和 RSS/Atom 分开采集，支持关键词和分类筛选。
-6. **每日 AI 趋势简报**：查看新闻语义聚类、重点信号、证据原文、继续观察项和 CAD/工业软件启示。
 7. **知识图谱**：查看论文、研究主题、代码仓库与数据集之间的关联。
 8. **任务和推送队列**：查看运行状态、失败原因，并手动重试任务或推送。
 
 ### 两个开关的行为
 
 - **每日自动分析关闭**：停止新建每日定时分析任务；已有任务继续执行，历史回填仍可手动启动。
-- 管理员可点击“立即抓取并分析”和“立即推送”。前者先抓取最近配置天数的论文，再分析论文库内所有待分析记录；后者会尝试发送当前到期的 outbox 消息，即使每日自动推送开关关闭也可执行。
-- 管理员还可手动触发“刷新热点资讯”“生成 AI 趋势简报”和“补查历史开源资源”。资源补查只修改代码/数据集字段及其图谱关联，不修改已有评分或分析正文，也不会创建推送。
-- **每日自动推送关闭**：暂停自动发送，不删除 outbox。新分析产生的日报和已失败的推送继续保存在 SQLite；重新开启后自动继续发送。
+- 管理员可在每日分析区域点击“立即执行”，同一次任务采集并分析最近配置天数的论文与资讯，生成综合简报；每日推送区域的“立即执行”负责处理所有已启用 Webhook 的待发送内容，即使自动推送开关关闭也可执行。
+- **每日自动推送关闭**：暂停自动发送，不删除 outbox。新分析产生的综合简报和已失败的推送继续保存在 SQLite；重新开启后自动继续发送。
 - 两个开关互不影响。可以只分析并在 Web 页面浏览，不向外推送。
 
 ## 历史补跑规则
@@ -173,7 +169,7 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 - **历史补跑永远不会创建 outbox，也不会调用 Webhook。**
 - 重复提交同一时间范围不会重复分析已经分析过的论文。
 
-管理界面提供多目标 Webhook 管理。每个目标可独立设置名称、URL、消息格式和启用状态；可点击“立即推送该目标”只处理该目标的待发送消息。添加或启用目标时，会将其加入尚未完成的日报队列；已经完成的历史日报不会自动补发给新目标。删除目标会将其未发送记录标记为跳过。对于旧版部署，升级时会将数据库尚未迁移的 `WEBHOOK_URL` / `WEBHOOK_FORMAT` 环境配置一次性导入管理界面；迁移后可从 `.env` 中删除这两个变量。
+管理界面提供多目标 Webhook 管理。每个目标可独立设置名称、URL、消息格式和启用状态；可点击“立即推送该目标”只处理该目标的待发送综合简报。添加或启用目标时，会将其加入尚未完成的日报队列；已经完成的历史日报不会自动补发给新目标。删除目标会将其未发送记录标记为跳过。Webhook URL 只在管理界面配置并保存在 SQLite，不从环境变量读取或导入。
 
 推送日志的原始时间戳仍以 UTC 存储，管理界面统一按北京时间（Asia/Shanghai，UTC+8）显示。
 
@@ -190,7 +186,7 @@ docker cp "$CONTAINER":/tmp/paper-tracker-backup.db ./paper-tracker-backup.db
 
 ## 推送失败与补发机制
 
-每日分析完成后，符合最低分数的论文形成一条持久化日报记录；系统再为每个已启用 Webhook 建立独立的 `webhook_deliveries` 目标记录：
+每日分析完成后，每次综合分析完成后，只要有达到阈值的论文或可用资讯摘要，就形成一条包含两类内容的持久化综合简报；系统再为每个已启用 Webhook 建立独立的 `webhook_deliveries` 目标记录：
 
 - 每个目标分别保存格式快照、发送状态、尝试次数、错误信息和下次重试时间。
 - 某个目标成功后只将该目标标记为 sent；其他目标失败重试不会重复发送给已成功的目标。
@@ -236,7 +232,7 @@ uvicorn paper_tracker.main:app --app-dir src --reload
 - 内置 RSS 包括 Autodesk AutoCAD、Dassault CATIA、SOLIDWORKS、OpenAI、Google DeepMind、Google Research、Hugging Face、The Verge AI、TechCrunch AI，以及 TrendRadar 默认启用的 Hacker News 和 Yahoo Finance。TrendRadar 配置中默认禁用的阮一峰博客可通过 `NEWS_EXTRA_FEEDS=阮一峰的网络日志|http://www.ruanyifeng.com/blog/atom.xml` 单独启用。
 - Anthropic 通过官方 `https://www.anthropic.com/news` 与 `https://www.anthropic.com/research` 页面采集公开文章，不使用第三方伪装成官方的 RSS。
 - TrendRadar 的 11 个平台热榜通过 NewsNow API 单独采集：今日头条、百度、华尔街见闻、澎湃、Bilibili、财联社、凤凰网、贴吧、微博、抖音和知乎。API 地址和来源列表可在 `.env` 中关闭或覆盖。
-- 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类和趋势摘要使用当前配置的 LLM。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
+- 资讯关键词召回覆盖通用 AI 进展和 CAD/工业软件；初筛使用相关性规则，语义聚类使用当前配置的 LLM，并与同期论文分析结果合并为综合简报。热度分是内部启发式评分，不等于阅读量、榜单排名或真实热度。
 - 同标题报道按标题指纹合并来源；AI 简报会将主题和重点信号关联到原始文章，供打开核验。语义聚类不代表报道事实已独立验证。
-- 可在 `/news` 浏览资讯；管理员首页可手动刷新、生成简报和补查资源。默认启动时尝试刷新资讯和当日简报，之后按 `NEWS_REFRESH_HOURS` 与每日简报时间运行。
+- 可在 `/news` 浏览资讯与语义聚类结果；资讯采集和简报生成由每日综合分析任务统一触发，不再有独立的刷新/生成按钮或单独调度时间。
 - SQLite 适合单机、小规模并发服务。若将来扩成多副本/高并发，再考虑 PostgreSQL 与独立队列。
