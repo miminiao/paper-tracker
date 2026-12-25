@@ -313,7 +313,7 @@ def run_manual_collect_analyze_job(job: dict[str, Any]) -> str:
 def run_resource_check_job(job: dict[str, Any]) -> str:
     """Backfill open-source code/dataset checks without rerunning paper scoring or creating deliveries."""
     job_id = int(job["id"])
-    limit_raw = os.getenv("RESOURCE_CHECK_MAX_PAPERS", "5000").strip() or "5000"
+    limit_raw = os.getenv("RESOURCE_CHECK_MAX_PAPERS", "500").strip() or "5000"
     batch_raw = os.getenv("RESOURCE_CHECK_BATCH_SIZE", os.getenv("LLM_BATCH_SIZE", "8")).strip() or "8"
     try:
         limit = max(1, min(10000, int(limit_raw)))
