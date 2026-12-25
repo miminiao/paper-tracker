@@ -78,6 +78,37 @@ class DatabaseTests(unittest.TestCase):
         self.assertIn("has_code", relations)
         self.assertIn("uses_dataset", relations)
 
+    def test_news_items_dedupe_across_sources(self):
+        item_a = {
+            "title_hash": "same-title-hash",
+            "title": "A new generative CAD tool",
+            "summary": "First source summary.",
+            "url": "https://source-a.example/story",
+            "published_at": "2026-12-25T08:00:00+00:00",
+            "category": "CAD × AI",
+            "relevance_score": 86,
+            "source_name": "Source A",
+            "source_feed_url": "https://source-a.example/feed",
+        }
+        item_b = {**item_a,
+            "summary": "A longer summary from the second source with more detail.",
+            "url": "https://source-b.example/story",
+            "source_name": "Source B",
+            "source_feed_url": "https://source-b.example/feed",
+            "relevance_score": 90,
+        }
+        first = db.store_news_items([item_a])
+        second = db.store_news_items([item_b])
+        listing = db.list_news()
+        self.assertEqual(first["inserted"], 1)
+        self.assertEqual(second["updated"], 1)
+        self.assertEqual(listing["total"], 1)
+        article = listing["items"][0]
+        self.assertEqual(article["mention_count"], 2)
+        self.assertEqual(set(article["source_names"]), {"Source A", "Source B"})
+        self.assertIn("longer summary", article["summary"])
+        self.assertGreaterEqual(article["hot_score"], article["relevance_score"])
+
     def test_analysis_resource_fields_round_trip(self):
         item = self.sample_analysis()
         item.update({
