@@ -273,10 +273,15 @@ def parse_anthropic_page(content: bytes, source_name: str, page_url: str) -> lis
             "societal-impacts", "science", "agents", "security",
         } and len(path_parts) == 2:
             continue
-        title = _clean_text(title, 500)
+        title = _clean_text(title, 1500)
         url = parsed_url._replace(query="", fragment="").geturl()
         if url in found:
+            # Anthropic listing cards may render the title and summary as separate
+            # anchors targeting the same article. Preserve the longer description.
+            if len(title) > 40 and title != found[url]["title"]:
+                found[url]["summary"] = title[:2000]
             continue
+        title = title[:500]
         published = _date_near_link(document, href)
         category, score = score_news(title, "", source_name)
         if score <= 0:
